@@ -50,6 +50,22 @@ class TesteGravacao(unittest.TestCase):
             self.assertEqual([cenas[i] if i >= 0 else None for i in p["jogo_cena"]],
                              ["Fungus2_13", "Fungus2_14", None])
 
+    def test_estado_para_o_estimador_conta_o_chefe_por_luta(self):
+        """dano_chefe soma a sessão inteira: o progresso recomeça a cada sala."""
+        pasta = gravar(Path(tempfile.mkdtemp()), [
+            (0.0, [], estado(cena="GG_Gruz_Mother", dano_chefe=0)),
+            (0.0, [], estado(cena="GG_Gruz_Mother", dano_chefe=600, vida=2, alma=33)),
+            (0.0, [], estado(cena="GG_Workshop", dano_chefe=1000)),
+            (0.0, [], estado(cena="GG_Gruz_Mother", dano_chefe=1000)),
+            (0.0, [], estado(cena="GG_Gruz_Mother", dano_chefe=1250)),
+            (0.0, [], None),
+        ])
+        e = treinar.estado_da_sessao(pasta, 6)
+        np.testing.assert_allclose(e[:5, 2], [0, 0.6, 0, 0, 0.25])
+        np.testing.assert_allclose(e[1, :2], [2, 33])
+        self.assertTrue(np.isnan(e[5]).all())
+        self.assertTrue(np.isnan(treinar.estado_da_sessao(pasta, 7)).all())  # não bate: sem estado
+
     def test_peso_mudou_depois_de_gravar(self):
         pasta = Path(tempfile.mkdtemp())
         antigos = dict(LeitorHUD.RECOMPENSA, dano=-1.0, inimigo_morto=1.0)

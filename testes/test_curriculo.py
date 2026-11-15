@@ -39,6 +39,17 @@ class TesteCurriculo(unittest.TestCase):
         self.assertEqual(self.c.atual, "GG_Statue_Gruz")
         self.assertIsNone(self.c.dominou)
 
+    def test_dominado_nao_entra_duas_vezes(self):
+        ordem = ["GG_Statue_Gruz"]  # sem próximo: ela continua no mesmo chefe
+        for i in range(12):
+            self.c.registrar("GG_Statue_Gruz", True, ordem, float(i))
+        self.assertEqual(self.c.estado["dominados"], ["GG_Statue_Gruz"])
+
+    def test_duplicata_antiga_e_limpa_ao_abrir(self):
+        self.c.estado["dominados"] = ["GG_Statue_Gruz", "GG_Statue_Gruz"]
+        self.c.salvar()
+        self.assertEqual(Curriculo(self.c.arquivo).estado["dominados"], ["GG_Statue_Gruz"])
+
     def test_fica_no_chefe_atual_sem_revisar_os_dominados(self):
         self.lutar("GG_Statue_Gruz", [True] * 10)
         proximas = []

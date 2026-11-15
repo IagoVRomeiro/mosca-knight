@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import regua
 from .config import ACOES, ARQUIVO_DESAFIANTE, ARQUIVO_MODELO, ARQUIVO_TORNEIO, PASTA_GRAVACOES
 from .conectoma import CAMADAS_CONECTOMA, RedeConectoma
 from .estimulos import VERSAO_HUD, LeitorHUD
@@ -204,51 +205,50 @@ class Gravador:
 
 class Torneio:
     """Campeã x desafiante: a mosca só troca de cérebro quando o novo prova que
-    joga melhor.
+    luta melhor.
 
     Todo treino gera uma desafiante (modelo_desafiante.npz); a campeã
     (modelo_mosca.npz) segue sendo a versão que joga. Com o "Controlar jogo"
-    ligado, as duas se alternam em rodadas de RODADA_S; cada rodada é uma
-    amostra de recompensa por minuto. Com MINIMO_S e MINIMO_RODADAS de cada:
-    - a desafiante vira campeã se fizer mais de MARGEM a mais E a diferença for
-      maior que 2x a incerteza (variação entre rodadas): não ganha por sorte;
+    ligado, as duas se alternam, uma luta de chefe cada, e cada luta é uma
+    amostra: os pontos dela (mosca/regua.py: quanto do chefe tirou, mais a
+    vitória). Com MINIMO_LUTAS de cada uma, na mesma arena:
+    - a desafiante vira campeã se fizer mais de regua.MARGEM pontos por luta a
+      mais E a diferença for maior que 2x a incerteza: não ganha por sorte;
     - é descartada se fizer MARGEM a menos E a diferença for maior que 2x a
-      incerteza (não perde por azar), ou se chegar a MAXIMO_S sem vencer; se
-      nessa hora ela estiver mais de MARGEM na frente, a disputa segue até MAXIMO_NA_FRENTE_S
-      (mais rodadas, menos incerteza: uma melhora pequena e real aparece).
-    Rodada em que nada aconteceu (jogo parado, menu, cena) não vira amostra nem
-    conta tempo. Na dúvida, a campeã fica. Descartada, continua no Supabase.
+      incerteza (não perde por azar), ou se chegar a MAXIMO_LUTAS sem vencer; se
+      nessa hora ela estiver mais de MARGEM na frente, a disputa segue até
+      MAXIMO_NA_FRENTE (mais lutas, menos incerteza).
+    Fora das arenas não há o que medir: as duas se revezam a cada RODADA_S, e a
+    disputa espera as lutas. Na dúvida, a campeã fica. Descartada, continua no
+    Supabase.
+
+    Até 15/11 a amostra era a recompensa por minuto de cada rodada de 1 min: nas
+    arenas isso premiava morrer devagar (ver mosca/regua.py), e a derrota (-8)
+    caía na sala das estátuas, na conta de quem estivesse na vez.
     """
 
-    RODADA_S = 60
-    RODADA_MINIMA_S = 20  # rodada interrompida mais curta que isto não vira amostra
-    MINIMO_S = 240
-    MINIMO_RODADAS = 3
-    MAXIMO_S = 900
-    MAXIMO_NA_FRENTE_S = 1800
-    MARGEM = 0.5  # de recompensa por minuto
+    RODADA_S = 60  # fora das arenas: tempo de cada uma antes de passar a vez
+    MINIMO_LUTAS = 8
+    MAXIMO_LUTAS = 20
+    MAXIMO_NA_FRENTE = 40
     PAPEIS = ("campea", "desafiante")
 
     def __init__(self, arquivo=ARQUIVO_TORNEIO, campea=ARQUIVO_MODELO, desafiante=ARQUIVO_DESAFIANTE):
         self.arquivo, self.campea, self.desafiante = Path(arquivo), Path(campea), Path(desafiante)
-        self.estado = {"placar": self._placar_zerado(), "vez": "desafiante",
-                       "rodada": self._rodada_zerada(), "rodadas": self._rodadas_zeradas(),
+        self.estado = {"lutas": self._lutas_zeradas(), "vez": "desafiante", "na_vez": 0.0,
                        "mosca_desde_treino": 0.0}
         if self.arquivo.exists():
             self.estado.update(json.loads(self.arquivo.read_text()))
-        # Desafiante treinada fora do painel (treinar.py à mão): o placar era de outra
-        if self.em_disputa and self.estado.get("desafiante_id") != self._id_desafiante():
+        velho = [self.estado.pop(k, None) for k in ("placar", "rodada", "rodadas", "na_rodada")]
+        # Placar da régua antiga (por minuto), ou desafiante treinada fora do painel
+        # (treinar.py à mão): o placar era de outra disputa
+        if self.em_disputa and (any(v is not None for v in velho)
+                                or self.estado.get("desafiante_id") != self._id_desafiante()):
             self._zerar_disputa()
             self.salvar()
 
-    def _placar_zerado(self):
-        return {papel: {"segundos": 0.0, "recompensa": 0.0} for papel in self.PAPEIS}
-
-    def _rodada_zerada(self):
-        return {"segundos": 0.0, "recompensa": 0.0, "eventos": 0}
-
-    def _rodadas_zeradas(self):
-        return {papel: [] for papel in self.PAPEIS}  # recompensa/min de cada rodada
+    def _lutas_zeradas(self):
+        return {papel: [] for papel in self.PAPEIS}  # [arena, pontos] de cada luta
 
     def _id_desafiante(self):
         """Número (ou data) da desafiante, pelo arquivo de informação do treino."""
@@ -259,8 +259,7 @@ class Torneio:
         return dados.get("treino_id") or info.stat().st_mtime
 
     def _zerar_disputa(self):
-        self.estado.update(placar=self._placar_zerado(), vez="desafiante",
-                           rodada=self._rodada_zerada(), rodadas=self._rodadas_zeradas(),
+        self.estado.update(lutas=self._lutas_zeradas(), vez="desafiante", na_vez=0.0,
                            desafiante_id=self._id_desafiante())
 
     def salvar(self):
@@ -282,65 +281,53 @@ class Torneio:
     def quem_joga(self):
         return self.estado["vez"] if self.em_disputa else "campea"
 
-    def contar(self, papel, segundos, recompensa):
-        """Um quadro de jogo da mosca. Devolve True quando é hora de trocar de versão."""
+    def _passar_a_vez(self, papel):
+        self.estado["vez"] = "campea" if papel == "desafiante" else "desafiante"
+        self.estado["na_vez"] = 0.0
+
+    def contar(self, papel, segundos, na_arena=False):
+        """Um quadro de jogo da mosca. Devolve True quando é hora de trocar de
+        versão: só fora das arenas, onde elas se revezam pelo tempo (numa arena, a
+        luta inteira é de quem a começou)."""
         self.estado["mosca_desde_treino"] += segundos
-        if not self.em_disputa:
+        if not self.em_disputa or na_arena:
             return False
-        for acumulado in (self.estado["placar"][papel], self.estado["rodada"]):
-            acumulado["segundos"] += segundos
-            acumulado["recompensa"] += recompensa
-        if recompensa:
-            self.estado["rodada"]["eventos"] = self.estado["rodada"].get("eventos", 0) + 1
-        if self.estado["rodada"]["segundos"] >= self.RODADA_S:
-            self.fechar_rodada(papel)
-            self.estado["vez"] = "campea" if papel == "desafiante" else "desafiante"
+        self.estado["na_vez"] += segundos
+        if self.estado["na_vez"] >= self.RODADA_S:
+            self._passar_a_vez(papel)
             self.salvar()
             return True
         return False
 
-    def fechar_rodada(self, papel):
-        """Fim de rodada (ou o controle foi desligado no meio): vira uma amostra."""
-        r = self.estado["rodada"]
-        if not r.get("eventos", 1):  # nada aconteceu: não mede nada, e o tempo não conta
-            self.estado["placar"][papel]["segundos"] -= r["segundos"]
-        elif r["segundos"] >= self.RODADA_MINIMA_S:
-            self.estado["rodadas"][papel].append(r["recompensa"] / r["segundos"] * 60)
-        self.estado["rodada"] = self._rodada_zerada()
+    def contar_luta(self, papel, arena, pontos):
+        """Uma luta de chefe terminou, jogada inteira por `papel`: vira amostra, e a
+        próxima luta é da outra."""
+        if not self.em_disputa:
+            return
+        self.estado["lutas"][papel].append([arena, float(pontos)])
+        self._passar_a_vez(papel)
         self.salvar()
 
-    def incerteza(self):
-        """Erro padrão da diferença de recompensa/min, pela variação entre rodadas."""
-        variancia = 0.0
-        for papel in self.PAPEIS:
-            amostras = self.estado["rodadas"][papel]
-            if len(amostras) < 2:
-                return float("inf")
-            variancia += np.var(amostras, ddof=1) / len(amostras)
-        return float(np.sqrt(variancia))
+    def lutas(self, papel):
+        return [tuple(luta) for luta in self.estado["lutas"][papel]]
 
-    def por_minuto(self, papel):
-        p = self.estado["placar"][papel]
-        return p["recompensa"] / p["segundos"] * 60 if p["segundos"] else 0.0
+    def diferenca(self):
+        """Pontos por luta a mais da desafiante, nas arenas em que as duas lutaram."""
+        return regua.comparar(self.lutas("desafiante"), self.lutas("campea"))[0]
+
+    def incerteza(self):
+        """Erro padrão da diferença de pontos por luta, pela variação entre as lutas."""
+        return regua.comparar(self.lutas("desafiante"), self.lutas("campea"))[1]
+
+    def por_luta(self, papel):
+        return regua.media(self.lutas(papel))
 
     def veredito(self):
         """None (ainda disputando), "venceu" ou "perdeu" (para a desafiante)."""
         if not self.em_disputa:
             return None
-        tempos = [self.estado["placar"][p]["segundos"] for p in self.PAPEIS]
-        rodadas = [len(self.estado["rodadas"][p]) for p in self.PAPEIS]
-        if min(tempos) < self.MINIMO_S or min(rodadas) < self.MINIMO_RODADAS:
-            return None
-        diferenca = self.por_minuto("desafiante") - self.por_minuto("campea")
-        if diferenca > self.MARGEM and diferenca > 2 * self.incerteza():
-            return "venceu"
-        if diferenca < -self.MARGEM and -diferenca > 2 * self.incerteza():
-            return "perdeu"
-        if min(tempos) >= self.MAXIMO_S:
-            if diferenca > self.MARGEM and min(tempos) < self.MAXIMO_NA_FRENTE_S:
-                return None  # na frente o bastante para poder vencer, mas sem certeza: mais rodadas
-            return "perdeu"
-        return None
+        return regua.veredito(self.lutas("desafiante"), self.lutas("campea"),
+                              self.MINIMO_LUTAS, self.MAXIMO_LUTAS, self.MAXIMO_NA_FRENTE)
 
     def encerrar(self, resultado):
         """Aplica o veredito: promove ou descarta a desafiante."""

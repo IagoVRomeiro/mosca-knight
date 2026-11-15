@@ -48,31 +48,160 @@ class TesteTorneioETreino(unittest.TestCase):
         self.assertEqual((o.encerradas, o.treinos), ([], []))  # espera o veredito
         self.assertTrue(o._treino_pendente)
 
-    def test_na_frente_so_com_tempo_e_placar(self):
-        def placar(seg_d, rec_d, seg_c, rec_c):
-            estado = {"placar": {"desafiante": {"segundos": seg_d, "recompensa": rec_d},
-                                 "campea": {"segundos": seg_c, "recompensa": rec_c}}}
-            t = types.SimpleNamespace(estado=estado)
-            t.por_minuto = lambda papel: (estado["placar"][papel]["recompensa"] / estado["placar"][papel]["segundos"] * 60
-                                          if estado["placar"][papel]["segundos"] else 0.0)
-            return Orquestrador._desafiante_na_frente(types.SimpleNamespace(torneio=t, LIDERANDO_MINIMO_S=60))
-        self.assertTrue(placar(120, -2, 120, -8))
-        self.assertFalse(placar(120, -8, 120, -2))  # atrás
-        self.assertFalse(placar(30, -1, 120, -8))  # pouco tempo para saber
+    def test_na_frente_so_com_lutas_e_placar(self):
+        def placar(lutas_d, diferenca):
+            t = types.SimpleNamespace(lutas=lambda papel: [("GG_Vengefly", 10.0)] * lutas_d, diferenca=lambda: diferenca)
+            return Orquestrador._desafiante_na_frente(types.SimpleNamespace(
+                torneio=t, LIDERANDO_MINIMO_LUTAS=Orquestrador.LIDERANDO_MINIMO_LUTAS))
+        self.assertTrue(placar(4, 6.0))
+        self.assertFalse(placar(4, -6.0))  # atrás
+        self.assertFalse(placar(1, 6.0))  # poucas lutas para saber
+
+
+class TesteCiclo(unittest.TestCase):
+    """Sem as partidas dela no treino, o ciclo de ~10 min só treina se há correções
+    suas desde o último treino."""
+
+    def orq(self, correcao_s, corrigidas=()):
+        o = types.SimpleNamespace(
+            jogo=types.SimpleNamespace(controlando=False), torneio=types.SimpleNamespace(zerar_ciclo=lambda: None),
+            GRAVACAO_MINIMA_S=Orquestrador.GRAVACAO_MINIMA_S, MINIMO_GRAVADO_ARENA=Orquestrador.MINIMO_GRAVADO_ARENA,
+            _correcao_s=correcao_s, _arenas_corrigidas=__import__("collections").Counter(dict(corrigidas)),
+            _fila_especialistas=[], treinos=[],
+        )
+        o._parar_gravacao_mosca = lambda: None
+        o.treinar = lambda: o.treinos.append(1)
+        o._especialistas_das_correcoes = lambda: Orquestrador._especialistas_das_correcoes(o)
+        return o
+
+    def test_sem_correcoes_nao_treina(self):
+        o = self.orq(correcao_s=20.0)
+        with mock.patch.object(orquestrador, "IMITAR_A_MOSCA", False):
+            Orquestrador._ciclo(o)
+        self.assertEqual(o.treinos, [])
+        self.assertEqual(o._correcao_s, 20.0)  # ficam somando para o próximo ciclo
+
+    def test_com_correcoes_treina_e_poe_as_arenas_na_fila(self):
+        o = self.orq(correcao_s=90.0, corrigidas={"GG_Vengefly": 2000, "GG_Gruz_Mother": 300})
+        with mock.patch.object(orquestrador, "IMITAR_A_MOSCA", False):
+            Orquestrador._ciclo(o)
+        self.assertEqual(o.treinos, [1])
+        self.assertEqual(o._correcao_s, 0.0)
+        self.assertEqual(o._fila_especialistas, ["GG_Vengefly"])  # 1 min ou mais de correções ali
+        self.assertEqual(dict(o._arenas_corrigidas), {"GG_Gruz_Mother": 300})  # pouco ainda: segue somando
+
+    def test_com_as_partidas_dela_treina_sempre(self):
+        o = self.orq(correcao_s=0.0)
+        with mock.patch.object(orquestrador, "IMITAR_A_MOSCA", True):
+            Orquestrador._ciclo(o)
+        self.assertEqual(o.treinos, [1])
+
+
+class TesteDisputaPorLutas(unittest.TestCase):
+    """A disputa das versões gerais anda luta a luta, com um Torneio de verdade."""
+
+    def orq(self):
+        from mosca.aprendizado import Torneio
+        pasta = Path(tempfile.mkdtemp())
+        for nome in ("campea", "desafiante"):
+            (pasta / f"{nome}.npz").write_bytes(nome.encode())
+        o = types.SimpleNamespace(
+            torneio=Torneio(pasta / "torneio.json", pasta / "campea.npz", pasta / "desafiante.npz"),
+            modelos={"campea": types.SimpleNamespace(treino_id=130), "desafiante": types.SimpleNamespace(treino_id=137)},
+            papel="desafiante", partida={}, vezes=[], encerradas=[], _especialista=None, _estado_jogo=None,
+            treino=None, CICLO_S=Orquestrador.CICLO_S, NOMES_PAPEIS=Orquestrador.NOMES_PAPEIS,
+        )
+        o._passar_a_vez = lambda: (o.vezes.append(o.torneio.quem_joga()), setattr(o, "papel", o.torneio.quem_joga()))
+        o._encerrar_torneio = lambda resultado: o.encerradas.append(resultado)
+        o._nome = lambda papel: Orquestrador._nome(o, papel)
+        return o
+
+    def test_cada_luta_passa_a_vez_e_o_veredito_vem_pelos_pontos(self):
+        o = self.orq()
+        for i in range(2 * o.torneio.MINIMO_LUTAS):
+            papel = o.papel
+            Orquestrador._luta_no_torneio(o, papel, "GG_Vengefly", (12.0 if papel == "desafiante" else 4.0) + i % 3)
+            if o.encerradas:
+                break
+        self.assertEqual(o.encerradas, ["venceu"])  # tira 3x mais do chefe, sem nenhuma vitória
+        self.assertEqual(o.vezes[:3], ["campea", "desafiante", "campea"])
+
+    def test_texto_e_placar_da_disputa(self):
+        o = self.orq()
+        for papel, pontos in (("desafiante", 10.0), ("campea", 4.0), ("desafiante", 14.0), ("campea", 6.0)):
+            o.torneio.contar_luta(papel, "GG_Vengefly", pontos)
+        texto = Orquestrador._texto_da_disputa(o)
+        self.assertIn("desafiante #137 12 pts/luta (2 lutas)", texto)
+        self.assertIn("campeã #130 5 pts/luta (2 lutas)", texto)
+        placar = Orquestrador._placar_da_disputa(o, "perdeu")
+        self.assertEqual((placar["por_luta"], placar["por_luta_campea"], placar["contra_treino"]), (12.0, 5.0, 130))
+        self.assertEqual(placar["melhoria_pct"], 140.0)
+        self.assertEqual(placar["lutas"]["desafiante"], [["GG_Vengefly", 10.0], ["GG_Vengefly", 14.0]])
+
+    def test_dentro_da_arena_o_tempo_nao_passa_a_vez(self):
+        o = self.orq()
+        o._estado_jogo = {"cena": "GG_Vengefly"}
+        for _ in range(int(3 * o.torneio.RODADA_S / 0.033)):
+            Orquestrador._torneio_quadro(o)
+        self.assertEqual(o.vezes, [])
+        o._estado_jogo = {"cena": "GG_Workshop"}  # na sala das estátuas (ou explorando), revezam pelo tempo
+        for _ in range(int(1.5 * o.torneio.RODADA_S / 0.033)):
+            Orquestrador._torneio_quadro(o)
+        self.assertEqual(o.vezes, ["campea"])
+
+    def test_cerebro_trocado_no_meio_da_luta_marca_a_luta(self):
+        a, b = object(), object()
+        o = types.SimpleNamespace(_estado_jogo={"cena": "GG_Vengefly"}, _mosca_joga=True, papel="campea",
+                                  cerebro=types.SimpleNamespace(modelo=a), _lutador=None, _luta_mista=False)
+        Orquestrador._vigiar_o_lutador(o)
+        Orquestrador._vigiar_o_lutador(o)
+        self.assertEqual((o._lutador, o._luta_mista), (("GG_Vengefly", a, "campea"), False))
+        o.cerebro.modelo = b  # um treino terminou no meio da luta
+        Orquestrador._vigiar_o_lutador(o)
+        self.assertTrue(o._luta_mista)
+        o._lutador, o._luta_mista = None, False  # a luta terminou (_seguir_curriculo): a próxima começa limpa
+        Orquestrador._vigiar_o_lutador(o)
+        self.assertEqual((o._lutador[1], o._luta_mista), (b, False))
+
+
+class TesteDesafianteDeFora(unittest.TestCase):
+    """Desafiante treinada com o painel já aberto: na vez dela, ele a carrega."""
+
+    def test_vez_da_desafiante_carrega_a_do_disco(self):
+        carregados = []
+        torneio = types.SimpleNamespace(em_disputa=True, _id_desafiante=lambda: 137)
+        o = types.SimpleNamespace(
+            modelos={"campea": types.SimpleNamespace(treino_id=130, papel=None), "desafiante": None},
+            torneio=torneio, NOMES_PAPEIS=Orquestrador.NOMES_PAPEIS, cerebro=types.SimpleNamespace(modelo=None),
+            painel=types.SimpleNamespace(cartao_cerebro=types.SimpleNamespace(atualizar_selecao=lambda: None)),
+        )
+        def carregar(arquivo):
+            carregados.append(arquivo)
+            return types.SimpleNamespace(treino_id=137, papel=None)
+        with mock.patch.object(orquestrador.Imitacao, "carregar", carregar):
+            Orquestrador._usar(o, "desafiante")
+            self.assertEqual(o.cerebro.modelo.treino_id, 137)
+            self.assertEqual(o.cerebro.modelo.papel, "desafiante")
+            Orquestrador._usar(o, "campea")
+            Orquestrador._usar(o, "desafiante")  # a mesma: não recarrega
+        self.assertEqual(len(carregados), 1)
 
 
 class TesteSubstituida(unittest.TestCase):
     def test_desafiante_sem_resultado_fica_como_substituida(self):
         marcados = []
-        placar = {p: {"segundos": 30.0, "recompensa": -1.0} for p in ("campea", "desafiante")}
-        torneio = types.SimpleNamespace(estado={"placar": placar}, por_minuto=lambda papel: -2.0)
+        torneio = types.SimpleNamespace(
+            PAPEIS=("campea", "desafiante"), por_luta=lambda papel: 12.0 if papel == "desafiante" else 8.0,
+            incerteza=lambda: float("inf"), lutas=lambda papel: [("GG_Vengefly", 12.0)])
         o = types.SimpleNamespace(
             modelos={"desafiante": types.SimpleNamespace(treino_id=41), "campea": types.SimpleNamespace(treino_id=40)},
             torneio=torneio, _envios=[],
         )
-        with mock.patch.object(orquestrador, "marcar_torneio", lambda tid, r: marcados.append((tid, r["resultado"]))):
+        o._placar_da_disputa = lambda resultado, **mais: Orquestrador._placar_da_disputa(o, resultado, **mais)
+        with mock.patch.object(orquestrador, "marcar_torneio",
+                               lambda tid, r: marcados.append((tid, r["resultado"], r["por_luta"], r["contra_treino"]))):
             Orquestrador._registrar_substituida(o)
-            self.assertEqual(marcados, [(41, "substituida")])
+            self.assertEqual(marcados, [(41, "substituida", 12.0, 40)])
             self.assertIsNone(o.modelos["desafiante"])
             Orquestrador._registrar_substituida(o)  # sem desafiante: nada
         self.assertEqual(len(marcados), 1)

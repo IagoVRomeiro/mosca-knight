@@ -1,14 +1,14 @@
 """Torneio campeã x desafiante: quem vence, quem perde e quando não decidir."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
-import numpy as np
-
 from mosca.aprendizado import Torneio
 
 QUADRO_S = 1 / 30
+ARENA = "GG_Vengefly"
 
 
 class TesteTorneio(unittest.TestCase):
@@ -22,88 +22,84 @@ class TesteTorneio(unittest.TestCase):
     def novo(self):
         return Torneio(self.pasta / "torneio.json", self.campea, self.desafiante)
 
-    def disputar(self, t, por_minuto, limite_min=40):
-        """Joga até o veredito. `por_minuto(papel, rodada)` dá a recompensa/min."""
-        rodadas = {p: 0 for p in Torneio.PAPEIS}
-        for _ in range(int(limite_min * 60 / QUADRO_S)):
+    def disputar(self, t, pontos, limite=200):
+        """Luta até o veredito. `pontos(papel, luta)` dá os pontos de cada luta."""
+        feitas = {p: 0 for p in Torneio.PAPEIS}
+        for _ in range(limite):
             papel = t.quem_joga()
-            # + um "evento" desprezível por quadro: no jogo sempre acontece algo (uma
-            # rodada sem nenhum evento é jogo parado e não conta)
-            trocou = t.contar(papel, QUADRO_S, por_minuto(papel, rodadas[papel]) / 60 * QUADRO_S + 1e-9)
-            if trocou:
-                rodadas[papel] += 1
+            t.contar_luta(papel, ARENA, pontos(papel, feitas[papel]))
+            feitas[papel] += 1
             resultado = t.veredito()
             if resultado:
-                minutos = {p: t.estado["placar"][p]["segundos"] / 60 for p in Torneio.PAPEIS}
                 t.encerrar(resultado)
-                return resultado, minutos
-        return None, None
+                return resultado, feitas
+        return None, feitas
 
     def test_vence_quando_claramente_melhor(self):
         t = self.novo()
-        resultado, minutos = self.disputar(t, lambda papel, _: -1.0 if papel == "desafiante" else -3.0)
+        resultado, feitas = self.disputar(t, lambda papel, i: (12 if papel == "desafiante" else 4) + i % 3)
         self.assertEqual(resultado, "venceu")
         self.assertEqual(self.campea.read_bytes(), b"desafiante")  # virou a campeã
         self.assertFalse(self.desafiante.exists())
-        self.assertAlmostEqual(minutos["desafiante"], 4, delta=0.2)
+        self.assertEqual(feitas, {"campea": Torneio.MINIMO_LUTAS, "desafiante": Torneio.MINIMO_LUTAS})
 
     def test_perde_quando_pior(self):
         t = self.novo()
-        resultado, _ = self.disputar(t, lambda papel, _: -3.0 if papel == "desafiante" else -1.0)
+        resultado, _ = self.disputar(t, lambda papel, i: (4 if papel == "desafiante" else 12) + i % 3)
         self.assertEqual(resultado, "perdeu")
         self.assertEqual(self.campea.read_bytes(), b"campea")
         self.assertFalse(self.desafiante.exists())
 
     def test_empate_mantem_a_campea(self):
         t = self.novo()
-        resultado, minutos = self.disputar(t, lambda papel, _: -2.0 if papel == "desafiante" else -2.1)
-        self.assertEqual(resultado, "perdeu")  # sem diferença clara, a campeã fica
-        self.assertAlmostEqual(minutos["desafiante"], Torneio.MAXIMO_S / 60, delta=0.2)
+        resultado, feitas = self.disputar(t, lambda papel, i: 0.0)  # 0 contra 0, como no Vengefly
+        self.assertEqual(resultado, "perdeu")  # sem diferença, a campeã fica
+        self.assertEqual(feitas["desafiante"], Torneio.MAXIMO_LUTAS)
         self.assertEqual(self.campea.read_bytes(), b"campea")
 
-    def test_nao_perde_por_azar(self):
-        # começo ruim por azar (duas rodadas de -8) e depois bem melhor: com 4 min
-        # a média ainda é negativa, mas a variação é grande demais para descartar
-        def por_minuto(papel, rodada):
-            if papel == "campea":
-                return 0.0
-            return -8.0 if rodada < 2 else 4.0
-        _, minutos = self.disputar(self.novo(), por_minuto)
-        self.assertGreater(minutos["desafiante"], 5)
-
-    def test_na_frente_sem_certeza_ganha_mais_tempo(self):
-        # um pouco melhor, mas com rodadas muito variáveis: aos 15 min ainda não
-        # dá para ter certeza, então a disputa segue em vez de descartá-la
-        def por_minuto(papel, rodada):
-            ruido = (-12, 6, -2, 8, -10, 4)[rodada % 6]
-            return ruido + (1.5 if papel == "desafiante" else 0.0)
-        _, minutos = self.disputar(self.novo(), por_minuto, limite_min=80)
-        self.assertGreater(minutos["desafiante"], Torneio.MAXIMO_S / 60 + 1)
-
-    def test_rodada_sem_nada_nao_conta(self):
+    def test_morrer_devagar_nao_vence(self):
+        """A régua antiga (por minuto) dava a vitória a quem demorava mais para
+        perder. Por luta, quem tira menos do chefe perde, dure o que durar."""
         t = self.novo()
-        for _ in range(int(Torneio.RODADA_S / QUADRO_S) + 1):  # 1 min parado num menu
-            t.contar("desafiante", QUADRO_S, 0.0)
-        self.assertEqual(t.estado["rodadas"]["desafiante"], [])
-        self.assertAlmostEqual(t.estado["placar"]["desafiante"]["segundos"], 0.0, places=3)
-
-    def test_nao_vence_por_sorte(self):
-        """Rodadas muito variáveis: a vantagem média não basta para vencer no mínimo."""
-        sorte = np.random.default_rng(1).normal(0, 6, size=(2, 50))
-        t = self.novo()
-        rodadas = {p: 0 for p in Torneio.PAPEIS}
-        primeiro_veredito = "nenhum"
-        for _ in range(int(20 * 60 / QUADRO_S)):
+        for _ in range(200):
             papel = t.quem_joga()
-            media = -1.2 if papel == "desafiante" else -2.0  # desafiante 0,8/min melhor
-            por_min = media + sorte[Torneio.PAPEIS.index(papel), rodadas[papel]]
-            if t.contar(papel, QUADRO_S, por_min / 60 * QUADRO_S):
-                rodadas[papel] += 1
-            if min(len(t.estado["rodadas"][p]) for p in Torneio.PAPEIS) >= Torneio.MINIMO_RODADAS:
-                primeiro_veredito = t.veredito()
+            # a desafiante fica parada: lutas longas, 4% do chefe; a campeã luta: curtas, 12%
+            for _ in range(int((32 if papel == "desafiante" else 23) / QUADRO_S)):
+                t.contar(papel, QUADRO_S, na_arena=True)
+            t.contar_luta(papel, ARENA, 4.0 if papel == "desafiante" else 12.0)
+            if t.veredito():
                 break
-        self.assertNotEqual(primeiro_veredito, "venceu")
-        self.assertGreater(2 * t.incerteza(), 0.8)
+        self.assertEqual(t.veredito(), "perdeu")
+
+    def test_nao_perde_por_azar(self):
+        # começo ruim (duas lutas sem tirar nada) e depois bem melhor: com o mínimo
+        # de lutas a média ainda é menor, mas a variação é grande demais para descartar
+        def pontos(papel, i):
+            if papel == "campea":
+                return 40.0 + i % 2
+            return 0.0 if i < 5 else 90.0
+        t = self.novo()
+        for _ in range(2 * Torneio.MINIMO_LUTAS):
+            papel = t.quem_joga()
+            t.contar_luta(papel, ARENA, pontos(papel, len(t.lutas(papel))))
+        self.assertLess(t.diferenca(), 0)
+        self.assertIsNone(t.veredito())
+
+    def test_fora_das_arenas_revezam_pelo_tempo_e_nada_e_medido(self):
+        t = self.novo()
+        trocas = sum(t.contar(t.quem_joga(), QUADRO_S) for _ in range(int(3.5 * Torneio.RODADA_S / QUADRO_S)))
+        self.assertEqual(trocas, 3)
+        self.assertEqual(t.lutas("campea") + t.lutas("desafiante"), [])
+        self.assertIsNone(t.veredito())  # sem lutas, a disputa espera
+
+    def test_dentro_da_arena_a_luta_e_de_quem_comecou(self):
+        t = self.novo()
+        papel = t.quem_joga()
+        for _ in range(int(2 * Torneio.RODADA_S / QUADRO_S)):  # uma luta de 2 min
+            self.assertFalse(t.contar(papel, QUADRO_S, na_arena=True))
+        self.assertEqual(t.quem_joga(), papel)
+        t.contar_luta(papel, ARENA, 30.0)
+        self.assertNotEqual(t.quem_joga(), papel)  # a próxima luta é da outra
 
     def test_sem_campea_a_primeira_desafiante_assume(self):
         self.campea.unlink()
@@ -114,32 +110,37 @@ class TesteTorneio(unittest.TestCase):
 
     def test_placar_sobrevive_a_reabrir(self):
         t = self.novo()
-        for _ in range(int(90 / QUADRO_S)):  # 1,5 min
-            t.contar(t.quem_joga(), QUADRO_S, -0.01)
-        t.fechar_rodada(t.quem_joga())
+        for i in range(5):
+            t.contar_luta(t.quem_joga(), ARENA, 10.0 * i)
         reaberto = self.novo()
-        self.assertEqual(reaberto.estado["placar"], t.estado["placar"])
-        self.assertEqual(reaberto.estado["rodadas"], t.estado["rodadas"])
+        self.assertEqual(reaberto.estado["lutas"], t.estado["lutas"])
+        self.assertEqual(reaberto.quem_joga(), t.quem_joga())
 
     def test_desafiante_nova_feita_fora_do_painel_zera_o_placar(self):
-        import json
         (self.pasta / "desafiante.json").write_text(json.dumps({"treino_id": 8}))
         t = self.novo()
-        for _ in range(int(90 / QUADRO_S)):
-            t.contar(t.quem_joga(), QUADRO_S, -0.01)
-        t.salvar()
-        self.assertGreater(self.novo().estado["placar"]["campea"]["segundos"], 0)  # mesma: mantém
+        t.contar_luta(t.quem_joga(), ARENA, 10.0)
+        self.assertEqual(len(self.novo().lutas("desafiante")), 1)  # mesma: mantém
         (self.pasta / "desafiante.json").write_text(json.dumps({"treino_id": 9}))
         reaberto = self.novo()
-        self.assertEqual(reaberto.estado["placar"]["campea"]["segundos"], 0)
+        self.assertEqual(reaberto.lutas("desafiante"), [])
         self.assertEqual(reaberto.estado["desafiante_id"], 9)
 
-    def test_rodada_interrompida_curta_nao_conta(self):
+    def test_placar_da_regua_antiga_recomeca(self):
+        """torneio.json de antes de 15/11 (recompensa por minuto): a disputa em
+        andamento recomeça pela régua nova."""
+        (self.pasta / "torneio.json").write_text(json.dumps({
+            "placar": {"campea": {"segundos": 300.0, "recompensa": -50.0},
+                       "desafiante": {"segundos": 300.0, "recompensa": -20.0}},
+            "vez": "campea", "rodada": {"segundos": 10.0, "recompensa": 0.0, "eventos": 1},
+            "rodadas": {"campea": [-10.0], "desafiante": [-4.0]}, "mosca_desde_treino": 123.0,
+            "desafiante_id": None, "seguidas_da_campea": 1}))
         t = self.novo()
-        for _ in range(int(10 / QUADRO_S)):  # 10 s e desligou
-            t.contar("desafiante", QUADRO_S, 0.0)
-        t.fechar_rodada("desafiante")
-        self.assertEqual(t.estado["rodadas"]["desafiante"], [])
+        self.assertEqual(t.lutas("desafiante"), [])
+        self.assertNotIn("placar", t.estado)
+        self.assertEqual(t.estado["mosca_desde_treino"], 123.0)  # o resto fica
+        self.assertEqual(t.estado["seguidas_da_campea"], 1)
+        self.assertIsNone(t.veredito())
 
 
 if __name__ == "__main__":

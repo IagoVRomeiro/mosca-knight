@@ -59,6 +59,16 @@ SEGURAR_MAXIMO_S = {"Pular": 0.6}
 SOLTO_S = 0.1
 
 
+# As partidas da própria mosca como alvo da imitação (treinar.py). Desligado em
+# 15/11: o filtro "melhor que o esperado" guardava dela quase só a passividade
+# (nas arenas, 54% do peso dos quadros dela era parada sem tecla e 36% segurando o
+# Foco; andando, 5%; atacando, 3%), e a vontade de segurar o Foco nas telas dela
+# subia versão a versão (#112: 8%, #130: 35%, #136: 43%). Num ensaio só com os
+# seus exemplos: 2%, e 10% menos erro ao imitar você nas arenas. As partidas dela
+# continuam gravadas e contam nas disputas (mosca/regua.py); só não ensinam.
+IMITAR_A_MOSCA = False
+
+
 QUADRO_MS = 33  # ~30 quadros por segundo
 
 

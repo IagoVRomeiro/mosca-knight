@@ -48,6 +48,8 @@ class Curriculo:
             self.estado.update(json.loads(self.arquivo.read_text()))
         # vitórias de cada chefe (para o domínio); quem já tinha lutas começa com as
         # vitórias das últimas JANELA guardadas
+        # um chefe dominado entrava de novo a cada vitória quando não havia próximo (até 01/11)
+        self.estado["dominados"] = list(dict.fromkeys(self.estado["dominados"]))
         if "vitorias" not in self.estado:
             self.estado["vitorias"] = {e: sum(h) for e, h in self.estado["historico"].items()}
         self.dominou = None  # (estátua, sala) do chefe que acabou de ser dominado
@@ -84,7 +86,7 @@ class Curriculo:
         del historico[:-self.JANELA]
         vitorias = e["vitorias"][estatua] = e["vitorias"].get(estatua, 0) + (1 if venceu else 0)
         e["lutas"] += 1
-        if estatua == self.atual:
+        if estatua == self.atual and estatua not in e["dominados"]:
             minutos = (agora - e["desde"]) / 60
             if vitorias >= self.VITORIAS_PARA_DOMINAR:
                 e["dominados"].append(estatua)

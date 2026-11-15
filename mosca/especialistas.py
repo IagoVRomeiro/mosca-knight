@@ -5,14 +5,20 @@ aprende um e esquece parte do outro. Cada arena ganha uma versão própria, que
 parte da campeã geral (ou do especialista anterior) e é afinada só com as lutas
 daquela arena, suas e dela (treinar.py --especialista CENA).
 
-- Treino: a cada LUTAS_PARA_TREINAR lutas da arena sem candidato pendente.
+- Treino: quando há exemplos seus novos naquela arena (uma gravação ou correções;
+  o painel pede). Com as partidas dela no treino (config.IMITAR_A_MOSCA), também a
+  cada LUTAS_PARA_TREINAR lutas da arena sem candidato pendente.
 - Avaliação: o candidato reveza as lutas com quem jogava antes (o especialista
-  atual, ou a versão geral), até ter LUTAS_AVALIACAO lutas. Assume se vencer pelo
-  menos tanto quanto o rival nesse mesmo período (com menos de 3 lutas do rival, a
-  referência são as últimas dele antes); senão, é descartado. E é descartado na
-  hora em que não tiver mais como alcançar o rival, para o melhor voltar a jogar.
+  atual, ou a versão geral), e os dois são comparados pelos pontos por luta desse
+  mesmo período (mosca/regua.py: quanto do chefe tirou, mais a vitória). Com
+  LUTAS_AVALIACAO lutas de cada um, o candidato assume se fizer mais de
+  regua.MARGEM pontos por luta a mais E a diferença for maior que 2x a incerteza;
+  sai se fizer MARGEM a menos com a mesma certeza, ou se chegar a LUTAS_MAXIMO sem
+  vencer (na frente sem certeza, segue até LUTAS_NA_FRENTE). Empate não promove.
   Até 21/10 o candidato jogava todas as lutas da avaliação: o especialista da
   Gruz Mother que vencia 7 de 10 ficou de fora enquanto um candidato perdia 6 de 6.
+  Até 15/11 valiam as vitórias em 10 lutas, "pelo menos tanto quanto o rival": 6
+  dos 10 especialistas em uso assumiram com 0 contra 0.
 - No jogo: dentro da arena joga o especialista; fora dela, a campeã ou a
   desafiante geral, como sempre.
 
@@ -24,6 +30,7 @@ import json
 import shutil
 from pathlib import Path
 
+from . import regua
 from .config import PASTA
 
 PASTA_ESPECIALISTAS = PASTA / "especialistas"
@@ -31,7 +38,7 @@ PASTA_ESPECIALISTAS = PASTA / "especialistas"
 
 class Especialistas:
     LUTAS_PARA_TREINAR = 10
-    LUTAS_AVALIACAO = 10
+    LUTAS_AVALIACAO, LUTAS_MAXIMO, LUTAS_NA_FRENTE = 10, 20, 30  # de cada um (candidato e rival)
 
     def __init__(self, pasta=PASTA_ESPECIALISTAS, carregar=None):
         self.pasta = Path(pasta)
@@ -41,8 +48,13 @@ class Especialistas:
         self._modelos = {}  # arquivo -> (mtime, modelo)
 
     def _da_arena(self, cena):
-        return self.estado.setdefault(cena, {"lutas": {"atual": [], "candidato": [], "geral": []},
-                                             "desde_treino": 0})
+        """O estado da arena: "lutas" (1 = venceu; as últimas, para mostrar) e
+        "pontos" (regua.pontos_da_luta de cada luta) de cada um que jogou lá."""
+        a = self.estado.setdefault(cena, {"lutas": {"atual": [], "candidato": [], "geral": []},
+                                          "desde_treino": 0})
+        if "pontos" not in a:  # estado de antes dos pontos: só a vitória de cada luta é conhecida
+            a["pontos"] = {quem: [regua.pontos_da_luta(v) for v in lutas] for quem, lutas in a["lutas"].items()}
+        return a
 
     def arquivo(self, cena, quem):
         return self.pasta / (f"{cena}.npz" if quem == "atual" else f"{cena}.candidato.npz")
@@ -72,18 +84,20 @@ class Especialistas:
             self._modelos[caminho] = guardado
         return guardado[1], quem
 
-    def registrar_luta(self, cena, quem, venceu):
+    def registrar_luta(self, cena, quem, venceu, pontos=None):
         """Uma luta nesta arena terminou, jogada por `quem` ('atual', 'candidato'
-        ou 'geral'). Devolve avisos (o candidato assumiu ou foi descartado)."""
+        ou 'geral'). `pontos`: os da régua (sem eles, só a vitória conta). Devolve
+        avisos (o candidato assumiu ou foi descartado)."""
         a = self._da_arena(cena)
-        lutas = a["lutas"]
-        resultado = 1 if venceu else 0
-        lutas.setdefault(quem, []).append(resultado)
+        pontos = regua.pontos_da_luta(venceu) if pontos is None else float(pontos)
         avaliando = self.arquivo(cena, "candidato").exists()
-        if avaliando and quem != "candidato":  # o rival do candidato, no mesmo período
-            lutas.setdefault("rival", []).append(resultado)
-        for k in lutas:
-            del lutas[k][:-max(self.LUTAS_AVALIACAO, self.LUTAS_PARA_TREINAR)]
+        # o rival do candidato (quem jogava antes), no mesmo período
+        for k in (quem, "rival") if avaliando and quem != "candidato" else (quem,):
+            a["lutas"].setdefault(k, []).append(1 if venceu else 0)
+            a["pontos"].setdefault(k, []).append(pontos)
+        for k in a["lutas"]:
+            del a["lutas"][k][:-max(self.LUTAS_AVALIACAO, self.LUTAS_PARA_TREINAR)]
+            del a["pontos"].setdefault(k, [])[:-self.LUTAS_NA_FRENTE]
         a["desde_treino"] += 1
         avisos = []
         if avaliando:
@@ -94,41 +108,40 @@ class Especialistas:
         self.salvar()
         return avisos
 
-    def _alvo(self, cena):
-        """Quantas vitórias em LUTAS_AVALIACAO o candidato precisa: as do rival no
-        mesmo período (com 3+ lutas), senão as do rival antes da avaliação."""
-        lutas = self.estado[cena]["lutas"]
-        rival = lutas.get("rival", [])
-        if len(rival) < 3:
-            rival = (lutas["atual"] if self.arquivo(cena, "atual").exists() else lutas["geral"])[-self.LUTAS_AVALIACAO:]
-        return sum(rival) / len(rival) * self.LUTAS_AVALIACAO if rival else 0
+    def _placar(self, cena):
+        """(pontos por luta do candidato, do rival, lutas de cada um) na avaliação."""
+        pontos = self._da_arena(cena)["pontos"]
+        candidato, rival = pontos.get("candidato", []), pontos.get("rival", [])
+        return (sum(candidato) / len(candidato) if candidato else 0.0, sum(rival) / len(rival) if rival else 0.0,
+                len(candidato), len(rival))
 
     def _veredito(self, cena):
-        """Decide o candidato quando ele completa a avaliação, ou antes, se ele já
-        não tem como alcançar o rival. Devolve o aviso, ou None (ainda avaliando)."""
-        a = self.estado[cena]
-        lutas = a["lutas"]
-        feitas = lutas["candidato"][-self.LUTAS_AVALIACAO:]
-        candidato, faltam = sum(feitas), self.LUTAS_AVALIACAO - len(feitas)
-        alvo = self._alvo(cena)
-        if faltam > 0 and candidato + faltam >= alvo:
+        """Decide o candidato pela régua (ver o topo do arquivo). Devolve o aviso, ou
+        None (ainda avaliando)."""
+        a = self._da_arena(cena)
+        pontos = a["pontos"]
+        resultado = regua.veredito([(cena, p) for p in pontos.get("candidato", [])],
+                                   [(cena, p) for p in pontos.get("rival", [])],
+                                   self.LUTAS_AVALIACAO, self.LUTAS_MAXIMO, self.LUTAS_NA_FRENTE)
+        if resultado is None:
             return None
+        media, rival, lutas, _ = self._placar(cena)
         cand = self.arquivo(cena, "candidato")
         nome = cena.removeprefix("GG_")
-        if faltam <= 0 and candidato >= alvo:
+        placar = f"{media:.0f} contra {rival:.0f} pontos por luta, em {lutas} lutas"
+        if resultado == "venceu":
             atual = self.arquivo(cena, "atual")
             for origem, destino in ((cand, atual), (cand.with_suffix(".json"), atual.with_suffix(".json"))):
                 if origem.exists():
                     origem.replace(destino)
-            lutas["atual"] = list(lutas["candidato"])
-            texto = f"🎯 Especialista de {nome} assumiu: {candidato}/{self.LUTAS_AVALIACAO} vitórias (o rival, {alvo:.0f})"
+            a["lutas"]["atual"], pontos["atual"] = list(a["lutas"]["candidato"]), list(pontos["candidato"])
+            texto = f"🎯 Especialista de {nome} assumiu: {placar}"
         else:
             for arquivo in (cand, cand.with_suffix(".json")):
                 arquivo.unlink(missing_ok=True)
-            cedo = f" já na luta {len(feitas)}" if faltam > 0 else ""
-            texto = (f"🎯 Especialista novo de {nome} descartado{cedo}: {candidato}/{len(feitas)} "
-                     f"(o rival, {alvo:.0f} em {self.LUTAS_AVALIACAO})")
-        lutas["candidato"], lutas["rival"] = [], []
+            texto = f"🎯 Especialista novo de {nome} descartado: {placar}"
+        for k in ("candidato", "rival"):
+            a["lutas"][k], pontos[k] = [], []
         a.pop("vez", None)
         a["desde_treino"] = 0
         return texto
@@ -144,7 +157,8 @@ class Especialistas:
         """Treino desta arena terminou (com candidato novo ou sem novidade)."""
         a = self._da_arena(cena)
         a["desde_treino"] = 0
-        a["lutas"]["candidato"], a["lutas"]["rival"] = [], []
+        for k in ("candidato", "rival"):
+            a["lutas"][k], a["pontos"][k] = [], []
         a["vez"] = "candidato"
         self.salvar()
 
@@ -168,7 +182,7 @@ class Especialistas:
 
     def revisar(self):
         """Vereditos que já dá para dar (ex.: candidato que, pelas regras novas, já
-        não alcança o rival). Devolve os avisos."""
+        perdeu para o rival). Devolve os avisos."""
         avisos = []
         for cena in list(self.estado):
             if self.arquivo(cena, "candidato").exists():
@@ -183,12 +197,11 @@ class Especialistas:
         if not quem:
             return ""
         nome = cena.removeprefix("GG_")
-        lutas = self.estado.get(cena, {}).get("lutas", {})
         if self.arquivo(cena, "candidato").exists():
-            feitas, rival = lutas.get("candidato", []), lutas.get("rival", [])
+            media, rival, lutas, lutas_rival = self._placar(cena)
             vez = "candidato" if quem == "candidato" else "especialista atual"
-            return (f"🎯 {nome}: vez do {vez} · candidato {sum(feitas)}/{len(feitas)} × "
-                    f"rival {sum(rival)}/{len(rival)} (avaliando)")
+            return (f"🎯 {nome}: vez do {vez} · candidato {media:.0f} pts/luta ({lutas} lutas) × "
+                    f"rival {rival:.0f} ({lutas_rival}) (avaliando)")
         return f"🎯 especialista de {nome}"
 
     def salvar(self):

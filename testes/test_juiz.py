@@ -168,15 +168,35 @@ class TesteRede(unittest.TestCase):
         self.assertEqual(self.juiz.pegar_lutas(), [])
         self.mandar(lutas=[[3, "GG_Statue_Gruz", "GG_Gruz_Mother", 1], [4, "GG_Statue_Gruz", "GG_Gruz_Mother", 0]])
         self.mandar(lutas=[[3, "GG_Statue_Gruz", "GG_Gruz_Mother", 1], [4, "GG_Statue_Gruz", "GG_Gruz_Mother", 0]])
-        self.assertEqual(self.juiz.pegar_lutas(), [("GG_Statue_Gruz", "GG_Gruz_Mother", False)])
+        self.assertEqual(self.juiz.pegar_lutas(), [("GG_Statue_Gruz", "GG_Gruz_Mother", False, None)])
         # panteão: sem estátua, com a sala de cada chefe
         self.mandar(lutas=[[5, "", "GG_Vengefly", 1], [6, "", "GG_Gruz_Mother", 0]])
-        self.assertEqual(self.juiz.pegar_lutas(), [("", "GG_Vengefly", True), ("", "GG_Gruz_Mother", False)])
+        self.assertEqual(self.juiz.pegar_lutas(), [("", "GG_Vengefly", True, None), ("", "GG_Gruz_Mother", False, None)])
+
+    def test_luta_sai_com_o_quanto_do_chefe_ela_tirou(self):
+        """O plugin soma o dano em todos os chefes da sessão (milésimos de chefe):
+        cada luta leva só o da passagem dela pela arena."""
+        self.mandar(cena="GG_Workshop", dano_chefe=1300, lutas=[])  # referência (já tinha lutado antes)
+        self.mandar(cena="GG_Vengefly", dano_chefe=1300, lutas=[])
+        self.mandar(cena="GG_Vengefly", dano_chefe=1420, lutas=[])
+        self.mandar(cena="GG_Workshop", dano_chefe=1420, lutas=[[1, "GG_Statue_Vengefly", "GG_Vengefly", 0]])
+        self.assertEqual(self.juiz.pegar_lutas(), [("GG_Statue_Vengefly", "GG_Vengefly", False, 12.0)])
+        # a mesma arena de novo: recomeça do zero
+        self.mandar(cena="GG_Vengefly", dano_chefe=1420, lutas=[[1, "GG_Statue_Vengefly", "GG_Vengefly", 0]])
+        self.mandar(cena="GG_Vengefly", dano_chefe=1450, lutas=[[1, "GG_Statue_Vengefly", "GG_Vengefly", 0]])
+        self.mandar(cena="GG_Workshop", dano_chefe=1450,
+                    lutas=[[1, "GG_Statue_Vengefly", "GG_Vengefly", 0], [2, "GG_Statue_Vengefly", "GG_Vengefly", 0]])
+        self.assertEqual(self.juiz.pegar_lutas(), [("GG_Statue_Vengefly", "GG_Vengefly", False, 3.0)])
+        # panteão: de uma arena direto para a outra
+        self.mandar(cena="GG_Gruz_Mother", dano_chefe=1450, lutas=[[2, "GG_Statue_Vengefly", "GG_Vengefly", 0]])
+        self.mandar(cena="GG_Gruz_Mother", dano_chefe=2450, lutas=[[2, "GG_Statue_Vengefly", "GG_Vengefly", 0]])
+        self.mandar(cena="GG_Vengefly", dano_chefe=2450, lutas=[[3, "", "GG_Gruz_Mother", 1]])
+        self.assertEqual(self.juiz.pegar_lutas(), [("", "GG_Gruz_Mother", True, 100.0)])
 
     def test_lutas_do_plugin_anterior_sem_a_sala(self):
         self.mandar(lutas=[[1, "GG_Statue_Gruz", 1]])
         self.mandar(lutas=[[1, "GG_Statue_Gruz", 1], [2, "GG_Statue_Gruz", 0]])
-        self.assertEqual(self.juiz.pegar_lutas(), [("GG_Statue_Gruz", "", False)])
+        self.assertEqual(self.juiz.pegar_lutas(), [("GG_Statue_Gruz", "", False, None)])
 
     def test_jogo_reaberto_recomeca_a_contagem_de_abates(self):
         self.mandar(inimigos_mortos=50, mortos=[[50, "Crawler 1"]])

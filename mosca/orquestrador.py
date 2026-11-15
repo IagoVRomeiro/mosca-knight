@@ -19,7 +19,8 @@ from .curriculo import Curriculo
 from .especialistas import PASTA_ESPECIALISTAS, Especialistas
 from .juiz import (DetectoresPelaPosicao, JuizDoJogo, MemoriaDePerigos, ReflexoDaParede, ReflexoDeMira, SaidasDoSalao,
                    eh_arena)
-from .config import ACOES, ARQUIVO_DESAFIANTE, PASTA, PASTA_GRAVACOES_MOSCA, QUADRO_MS, ROTULO_TECLA
+from .config import ACOES, ARQUIVO_DESAFIANTE, IMITAR_A_MOSCA, PASTA, PASTA_GRAVACOES_MOSCA, QUADRO_MS, ROTULO_TECLA
+from .regua import pontos_da_luta
 from .estimulos import DetectorLoop, DetectorParada, DetectorPresa, ExploradorSalas, LeitorHUD
 from .interface import Painel
 
@@ -27,7 +28,10 @@ from .interface import Painel
 class Orquestrador(QtCore.QObject):
     """Um passo por quadro: jogo -> cérebro -> (mosca 3D, ações no jogo)."""
 
-    CICLO_S = 600  # a cada ~10 min de jogo da mosca, treina uma nova desafiante
+    # A cada ~10 min de jogo da mosca, treina uma nova desafiante com o que há de
+    # novo: as suas correções desde o último treino (sem nada seu de novo o treino
+    # daria o mesmo; ver _ciclo) e, com config.IMITAR_A_MOSCA, as partidas dela
+    CICLO_S = 600
     GRAVACAO_MINIMA_S = 60  # gravação mais curta (um atalho apertado sem querer) não treina
 
     def __init__(self, jogo, cerebro, mosca, manual=False):
@@ -86,6 +90,9 @@ class Orquestrador(QtCore.QObject):
         self._treino_especialista = None  # arena do treino em andamento, se for de especialista
         self._fila_especialistas = []  # arenas da sua última gravação, esperando o treino delas
         self._arenas_gravadas = collections.Counter()  # quadros seus em cada arena, na gravação
+        self._arenas_corrigidas = collections.Counter()  # idem, nas correções desde o último treino
+        self._lutador = None  # (arena, cérebro, campeã ou desafiante) de quem começou a luta em andamento
+        self._luta_mista = False  # o cérebro mudou no meio da luta: ela não mede ninguém
         self._recompensa_quadro = 0.0
         self.partida = None  # o que a mosca fez desde que ligou "Controlar jogo"
         self._envios = []  # threads de registro de partidas
@@ -166,17 +173,26 @@ class Orquestrador(QtCore.QObject):
             if self._correcao_s >= self.GRAVACAO_MINIMA_S:
                 self._avisar(f"🧑 {self._correcao_s / 60:.1f} min de correções: treinando com elas", 10)
                 self._correcao_s = 0.0
+                self._especialistas_das_correcoes()
                 self._pedir_treino()
-            if self.torneio is not None and self.torneio.em_disputa:
-                self.torneio.fechar_rodada(self.papel)
+            if self.torneio is not None:
+                self.torneio.salvar()
 
     # --- torneio: campeã x desafiante, e o ciclo de aprender jogando ---
 
     NOMES_PAPEIS = {"campea": "campeã", "desafiante": "desafiante"}
 
     def _usar(self, papel):
-        """Põe a campeã ou a desafiante no cérebro da mosca."""
+        """Põe a campeã ou a desafiante no cérebro da mosca. Uma desafiante treinada
+        fora do painel (treinar.py à mão, notebook.py trazer) com ele aberto é
+        carregada aqui, na primeira vez dela: antes a mosca jogava a vez dela sem
+        cérebro treinado (as regras fixas)."""
         self.papel = papel
+        if papel == "desafiante" and self.torneio is not None and self.torneio.em_disputa:
+            atual = self.modelos.get("desafiante")
+            no_disco = self.torneio._id_desafiante()
+            if atual is None or (no_disco is not None and atual.treino_id != no_disco):
+                self.modelos["desafiante"] = Imitacao.carregar(ARQUIVO_DESAFIANTE)
         modelo = self.modelos[papel]
         if modelo is not None:
             modelo.papel = self.NOMES_PAPEIS[papel] if self.torneio and self.torneio.em_disputa else None
@@ -197,7 +213,8 @@ class Orquestrador(QtCore.QObject):
             self.gravador_mosca = None
 
     def _torneio_quadro(self):
-        """Depois de cada quadro em que a mosca jogou de fato."""
+        """Depois de cada quadro em que a mosca jogou de fato. O placar da disputa
+        anda luta a luta (_luta_no_torneio); aqui, só o tempo."""
         t = self.torneio
         if self._especialista is not None:
             # quem joga é o especialista da arena: a disputa das versões gerais não
@@ -206,48 +223,51 @@ class Orquestrador(QtCore.QObject):
             if not t.em_disputa and self.treino is None and t.ciclo_cumprido(self.CICLO_S):
                 self._ciclo()
             return
-        trocar = t.contar(self.papel, QUADRO_MS / 1000, self._recompensa_quadro)
+        estado = self._estado_jogo
+        if t.contar(self.papel, QUADRO_MS / 1000, na_arena=bool(estado and eh_arena(estado["cena"]))):
+            self._passar_a_vez()
+        if not t.em_disputa and self.treino is None and t.ciclo_cumprido(self.CICLO_S):
+            self._ciclo()
+
+    def _passar_a_vez(self):
+        """A outra versão da disputa assume: cada vez vira uma partida com o seu treino."""
+        self._terminar_partida()
+        self._usar(self.torneio.quem_joga())
+        self._comecar_partida()
+        self._avisar(f"Vez da {self._nome(self.papel)}", 4)
+
+    def _luta_no_torneio(self, papel, arena, pontos):
+        """Uma luta de chefe que a campeã ou a desafiante geral (`papel`) jogou
+        inteira: é a amostra da disputa. Depois dela, o veredito ou a vez da outra."""
+        t = self.torneio
+        if t is None or not t.em_disputa:
+            return
+        t.contar_luta(papel, arena, pontos)
         resultado = t.veredito()
         if resultado:
             self._encerrar_torneio(resultado)
-        elif trocar:
-            self._terminar_partida()  # cada rodada vira uma partida com o seu treino
-            self._usar(t.quem_joga())
-            self._comecar_partida()
-            self._avisar(f"Vez da {self._nome(self.papel)}", 4)
-        if not t.em_disputa and self.treino is None and t.ciclo_cumprido(self.CICLO_S):
-            self._ciclo()
+        else:
+            self._passar_a_vez()
 
     def _encerrar_torneio(self, resultado):
         t = self.torneio
         desafiante, campea = self.modelos["desafiante"], self.modelos["campea"]
-        placar = {
-            "resultado": resultado,
-            "contra_treino": campea.treino_id if campea else None,
-            "por_minuto": round(t.por_minuto("desafiante"), 2),
-            "por_minuto_campea": round(t.por_minuto("campea"), 2),
-            "minutos": round(t.estado["placar"]["desafiante"]["segundos"] / 60, 1),
-            "minutos_campea": round(t.estado["placar"]["campea"]["segundos"] / 60, 1),
-            "incerteza": round(min(t.incerteza(), 99.0), 2),
-            "melhoria_pct": None,
-            "rodadas": {p: [round(r, 2) for r in t.estado["rodadas"][p]] for p in t.PAPEIS},
-        }
-        pct = melhoria_percentual(placar["por_minuto_campea"], placar["por_minuto"])
-        placar["melhoria_pct"] = None if pct is None else round(pct, 1)
-        melhoria = f" = {pct:+.0f}% de recompensa/min" if pct is not None else ""
+        placar = self._placar_da_disputa(resultado)
+        pct = placar["melhoria_pct"]
+        melhoria = f" = {pct:+.0f}%" if pct is not None else ""
         nome_d, nome_c = self._nome("desafiante"), self._nome("campea")
         self._terminar_partida()
         t.encerrar(resultado)
         self._envios.append(marcar_torneio(desafiante.treino_id if desafiante else None, placar))
         if resultado == "venceu":
             self.modelos["campea"] = desafiante
-            texto = (f"🏆 A {nome_d} venceu ({placar['por_minuto']:+.1f}/min contra "
-                     f"{placar['por_minuto_campea']:+.1f}/min{melhoria}) e virou a campeã")
+            texto = (f"🏆 A {nome_d} venceu ({placar['por_luta']:.0f} contra "
+                     f"{placar['por_luta_campea']:.0f} pontos por luta{melhoria}) e virou a campeã")
         elif resultado == "interrompida":
             texto = f"Disputa da {nome_d} interrompida: uma desafiante nova, com a sua gravação, vai treinar"
         else:
-            texto = (f"A {nome_d} perdeu ({placar['por_minuto']:+.1f}/min contra "
-                     f"{placar['por_minuto_campea']:+.1f}/min{melhoria}): a {nome_c} continua")
+            texto = (f"A {nome_d} perdeu ({placar['por_luta']:.0f} contra "
+                     f"{placar['por_luta_campea']:.0f} pontos por luta{melhoria}): a {nome_c} continua")
         self.modelos["desafiante"] = None
         self._usar("campea")
         self._comecar_partida()
@@ -256,14 +276,47 @@ class Orquestrador(QtCore.QObject):
             self._treino_pendente = False
             self.treinar()
 
+    def _placar_da_disputa(self, resultado, **mais):
+        """O placar que fica no treino da desafiante (Supabase, config.torneio)."""
+        t, campea = self.torneio, self.modelos.get("campea")
+        por_luta, por_luta_campea = t.por_luta("desafiante"), t.por_luta("campea")
+        pct = melhoria_percentual(por_luta_campea, por_luta)
+        return {
+            "resultado": resultado, **mais,
+            "contra_treino": campea.treino_id if campea else None,
+            "regua": "pontos por luta",
+            "por_luta": round(por_luta, 1),
+            "por_luta_campea": round(por_luta_campea, 1),
+            "incerteza": round(min(t.incerteza(), 999.0), 1),
+            "melhoria_pct": None if pct is None else round(pct, 1),
+            "lutas": {p: [[a, round(pontos, 1)] for a, pontos in t.lutas(p)] for p in t.PAPEIS},
+        }
+
     def _ciclo(self):
         """A mosca jogou o bastante desde o último treino: treina uma desafiante
-        com tudo, inclusive as partidas dela (salvas antes de treinar)."""
+        com o que há de novo (as partidas dela são salvas antes de treinar). Sem as
+        partidas dela no treino, só há novidade se você a corrigiu nesse tempo:
+        senão o treino repetiria o anterior, e cada desafiante igual é mais uma
+        chance de vencer a disputa por sorte."""
         self._parar_gravacao_mosca()
         if self.jogo.controlando:
             self.gravador_mosca = Gravador(PASTA_GRAVACOES_MOSCA)
         self.torneio.zerar_ciclo()
+        if not IMITAR_A_MOSCA:
+            if self._correcao_s < self.GRAVACAO_MINIMA_S:
+                return
+            self._correcao_s = 0.0
+            self._especialistas_das_correcoes()
         self.treinar()
+
+    def _especialistas_das_correcoes(self):
+        """As arenas em que você a corrigiu por MINIMO_GRAVADO_ARENA ou mais desde o
+        último treino entram na fila dos especialistas (depois do treino geral)."""
+        for arena, quadros in list(self._arenas_corrigidas.items()):
+            if quadros >= self.MINIMO_GRAVADO_ARENA:
+                del self._arenas_corrigidas[arena]
+                if arena not in self._fila_especialistas:
+                    self._fila_especialistas.append(arena)
 
     def _texto_torneio(self):
         if self._especialista is not None:
@@ -281,14 +334,14 @@ class Orquestrador(QtCore.QObject):
         if t is None or self.partida is None:
             return None
         if not t.em_disputa:
+            if not IMITAR_A_MOSCA:
+                return f"🏆 {self._nome('campea')} jogando · treina de novo com as suas gravações e correções"
             falta = max(0, self.CICLO_S - t.estado["mosca_desde_treino"]) / 60
             return f"🏆 {self._nome('campea')} jogando · próximo treino em ~{falta:.0f} min de jogo"
-        partes = []
-        for papel in ("desafiante", "campea"):
-            minutos = t.estado["placar"][papel]["segundos"] / 60
-            partes.append(f"{self._nome(papel)} {t.por_minuto(papel):+.1f}/min ({minutos:.1f} min)")
+        partes = [f"{self._nome(papel)} {t.por_luta(papel):.0f} pts/luta ({len(t.lutas(papel))} lutas)"
+                  for papel in ("desafiante", "campea")]
         incerteza = t.incerteza()
-        margem = f" · incerteza ±{2 * incerteza:.1f}" if incerteza != float("inf") else ""
+        margem = f" · incerteza ±{2 * incerteza:.0f}" if incerteza != float("inf") else ""
         return f"⚔ {self._nome(self.papel)} jogando · " + " × ".join(partes) + margem
 
     # --- partidas: cada vez que a mosca joga sozinha vira uma linha no Supabase ---
@@ -387,12 +440,11 @@ class Orquestrador(QtCore.QObject):
                 self._notificar(f"🎯 Depois do treino geral: especialistas de {nomes}")
             self._pedir_treino()  # aprende com tudo o que já foi gravado
 
-    LIDERANDO_MINIMO_S = 60  # de jogo da desafiante para "estar na frente" valer
+    LIDERANDO_MINIMO_LUTAS = 3  # da desafiante para "estar na frente" valer
 
     def _desafiante_na_frente(self):
         t = self.torneio
-        return (t.estado["placar"]["desafiante"]["segundos"] >= self.LIDERANDO_MINIMO_S
-                and t.por_minuto("desafiante") > t.por_minuto("campea"))
+        return len(t.lutas("desafiante")) >= self.LIDERANDO_MINIMO_LUTAS and t.diferenca() > 0
 
     def _pedir_treino(self):
         """Fim de uma gravação sua: treina já. Uma disputa em andamento é
@@ -556,18 +608,8 @@ class Orquestrador(QtCore.QObject):
         anterior = self.modelos.get("desafiante")
         if anterior is None or not anterior.treino_id:
             return
-        t = self.torneio
-        campea = self.modelos.get("campea")
-        self._envios.append(marcar_torneio(anterior.treino_id, {
-            "resultado": "substituida",
-            "motivo": "um treino seguinte terminou antes do veredito (já inclui os dados dela)",
-            "contra_treino": campea.treino_id if campea else None,
-            "por_minuto": round(t.por_minuto("desafiante"), 2),
-            "por_minuto_campea": round(t.por_minuto("campea"), 2),
-            "minutos": round(t.estado["placar"]["desafiante"]["segundos"] / 60, 1),
-            "minutos_campea": round(t.estado["placar"]["campea"]["segundos"] / 60, 1),
-            "melhoria_pct": None,
-        }))
+        self._envios.append(marcar_torneio(anterior.treino_id, self._placar_da_disputa(
+            "substituida", motivo="um treino seguinte terminou antes do veredito (já inclui os dados dela)")))
         self.modelos["desafiante"] = None
 
     def _nova_desafiante(self):
@@ -645,6 +687,9 @@ class Orquestrador(QtCore.QObject):
                 self.cerebro.reduzida, teclas, self._recompensa_quadro, self._vida,
                 self._eventos_quadro, self._estado_jogo,
             )
+            estado = self._estado_jogo
+            if estado is not None and eh_arena(estado.get("cena", "")):
+                self._arenas_corrigidas[estado["cena"]] += 1
         return {a: float(t) for a, t in zip(ACOES, teclas)}
 
     def _fim_correcao(self, tipo):
@@ -666,8 +711,6 @@ class Orquestrador(QtCore.QObject):
                 self.gravador_mosca.ajustar_ultima(punicao)
             if self.partida is not None:
                 self.partida["recompensa"] += punicao
-            if self.torneio is not None and self.torneio.em_disputa:
-                self.torneio.contar(self.papel, 0.0, punicao)  # precisar de ajuda conta no placar
             self.cerebro.recompensa(punicao)
         if self.jogo.controlando:
             self._notificar("🪰 A mosca voltou a jogar")
@@ -716,8 +759,8 @@ class Orquestrador(QtCore.QObject):
         if hasattr(self.jogo, "controlando"):
             self.jogo.controlando = False
         self.soltar_teclas()
-        if self.torneio is not None and self.partida is not None and self.torneio.em_disputa:
-            self.torneio.fechar_rodada(self.papel)  # salva o placar da rodada em andamento
+        if self.torneio is not None:
+            self.torneio.salvar()
         self._terminar_partida()
         for envio in self._envios:
             envio.join(timeout=10)  # dá tempo de a última partida chegar ao Supabase
@@ -891,8 +934,10 @@ class Orquestrador(QtCore.QObject):
             return
         estado = self._estado_jogo
         ordem = list(estado.get("estatuas") or []) if estado else []
-        for estatua, sala, venceu in self.juiz.pegar_lutas():
+        for estatua, sala, venceu, chefe in self.juiz.pegar_lutas():
             ajudou, self._ajudou_na_luta = getattr(self, "_ajudou_na_luta", False), False
+            mista, self._luta_mista = getattr(self, "_luta_mista", False), False
+            lutador, self._lutador = getattr(self, "_lutador", None), None
             if ajudou:  # você assumiu nesta luta: ela aprende com isso, mas a luta não conta
                 self._ultima_arena = None
                 continue
@@ -903,8 +948,13 @@ class Orquestrador(QtCore.QObject):
                 arena, quem = self._ultima_arena or (sala, "geral")
                 if sala and arena != sala:  # a luta que terminou não é a que ela vinha jogando
                     arena, quem = sala, "geral"
-                if arena:  # quem jogou: especialista, candidato ou a geral
-                    avisos += self.especialistas.registrar_luta(arena, quem, venceu)
+                # quem jogou (especialista, candidato ou a geral) leva os pontos da luta;
+                # se o cérebro mudou no meio (um treino terminou), ela não mede ninguém
+                pontos = pontos_da_luta(venceu, chefe)
+                if arena and not mista:
+                    avisos += self.especialistas.registrar_luta(arena, quem, venceu, pontos)
+                    if quem == "geral" and lutador is not None and lutador[0] == arena:
+                        self._luta_no_torneio(lutador[2], arena, pontos)
                 if self.curriculo.dominou:
                     avisos.append(self._guardar_dominado(*self.curriculo.dominou))
                     self.curriculo.dominou = None
@@ -916,7 +966,9 @@ class Orquestrador(QtCore.QObject):
         self.jogo.nivel_alvo = self.NIVEL_DAS_LUTAS if self._juiz_ativo else ""
         if self._fila_especialistas:
             self._proximo_da_fila()
-        elif self.treino is None and self._mosca_joga:
+        elif IMITAR_A_MOSCA and self.treino is None and self._mosca_joga:
+            # sem as partidas dela no treino, as lutas dela não trazem nada novo: o
+            # especialista treina quando há exemplos seus novos (a fila acima)
             arena = self.especialistas.precisa_treinar()
             if arena:
                 self.treinar_especialista(arena)
@@ -969,6 +1021,18 @@ class Orquestrador(QtCore.QObject):
         self.painel.cartao_cerebro.atualizar_selecao()
         if jogando:
             self._comecar_partida()
+
+    def _vigiar_o_lutador(self):
+        """Uma luta só mede quem a jogou inteira: se o cérebro mudou no meio dela (um
+        treino terminou, um candidato chegou), fica marcada e não conta nas disputas."""
+        estado = self._estado_jogo
+        cena = estado["cena"] if estado else ""
+        if not (eh_arena(cena) and self._mosca_joga):
+            return
+        if self._lutador is None or self._lutador[0] != cena:
+            self._lutador, self._luta_mista = (cena, self.cerebro.modelo, self.papel), False
+        elif self._lutador[1] is not self.cerebro.modelo:
+            self._luta_mista = True
 
     PLUGIN_SURDO_S = 1.0  # sem o plugin contar teclas lidas por isto: volta ao XTest
 
@@ -1069,6 +1133,7 @@ class Orquestrador(QtCore.QObject):
 
     def tick(self):
         self._escolher_cerebro()
+        self._vigiar_o_lutador()
         self._tentar_treino_adiado()
         imagem = self.jogo.quadro()
         _, acoes = self.cerebro.passo(imagem)

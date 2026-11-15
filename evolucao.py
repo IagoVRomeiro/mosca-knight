@@ -147,7 +147,7 @@ class PainelEvolucao(QtWidgets.QWidget):
 
         # Embaixo: torneios das versões gerais
         layout.addWidget(rotulo("TORNEIOS (VERSÕES GERAIS)", "secao"))
-        self.tabela = self._tabela(["Desafiante", "Contra", "Resultado", "Ela /min", "Campeã /min", "Melhoria"])
+        self.tabela = self._tabela(["Desafiante", "Contra", "Resultado", "Ela", "Campeã", "Melhoria"])
         layout.addWidget(self.tabela)
 
         self._dados = None
@@ -350,12 +350,15 @@ class PainelEvolucao(QtWidgets.QWidget):
             if not t or c.get("especialista"):
                 continue
             pct = t.get("melhoria_pct")
+            if "por_luta" in t:  # desde 15/11: pontos por luta de chefe (mosca/regua.py)
+                placar = [f"{t['por_luta']:.0f} pts/luta", f"{t.get('por_luta_campea', 0):.0f} pts/luta"]
+            else:  # antes: recompensa por minuto
+                placar = [f"{t.get('por_minuto', 0):+.2f}/min", f"{t.get('por_minuto_campea', 0):+.2f}/min"]
             linhas.append([
                 f"#{tid}", f"#{t.get('contra_treino')}",
                 {"venceu": "🏆 venceu", "interrompida": "interrompida", "substituida": "substituída"}.get(
                     t.get("resultado"), "perdeu"),
-                f"{t.get('por_minuto', 0):+.2f}", f"{t.get('por_minuto_campea', 0):+.2f}",
-                "—" if pct is None else f"{pct:+.0f}%",
+                *placar, "—" if pct is None else f"{pct:+.0f}%",
             ])
         self._preencher(self.tabela, linhas,
                         "nenhum torneio decidido ainda: deixe a mosca jogar com o 'Controlar jogo'")

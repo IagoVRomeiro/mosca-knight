@@ -219,7 +219,7 @@ class PainelChefes(QtWidgets.QWidget):
         self.d_pulados.definir(f"{len(pulados)}", ", ".join(nome_do_chefe(p) for p in pulados) or "nenhum")
         proprios = [a for a, (joga, _) in especialistas.items() if joga != "versão geral"]
         self.d_especialistas.definir(f"{len(proprios)}", f"de {len(especialistas)} arenas com lutas registradas"
-                                     if especialistas else "o painel treina o de uma arena a cada 10 lutas dela ali")
+                                     if especialistas else "o painel treina o de uma arena quando você grava ou a corrige ali")
         progresso = c.progresso_panteoes(e.get("panteoes", []))
         self.l_panteoes.setText(
             "Panteões (chefes dominados nas estátuas): "
@@ -267,7 +267,8 @@ class PainelChefes(QtWidgets.QWidget):
         self.t_chefes.blockSignals(False)
         self.l_rodape.setText(
             "🎯 = chefe atual do currículo. Currículo: situação e vitórias dela na estátua, sem a sua ajuda "
-            "(10 dominam: o cérebro fica guardado em especialistas/dominados). Esp. × geral: vitórias do especialista, do candidato e da versão geral naquela arena. "
+            "(10 dominam: o cérebro fica guardado em especialistas/dominados). Esp. × geral: vitórias do especialista, do candidato e da versão geral naquela arena "
+            "(quem joga é decidido pelos pontos por luta: quanto do chefe tirou, mais a vitória). "
             "Lutas cortadas pelo começo ou fim de uma gravação não contam. "
             "Salas \"V\" (ex.: Gruz Mother V) são outras versões da luta, com especialista próprio.")
         if salas:

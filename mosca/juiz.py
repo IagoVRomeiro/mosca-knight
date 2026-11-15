@@ -103,7 +103,10 @@ class JuizDoJogo:
         self._ultimo_abate = None  # número do último abate já visto (o plugin numera)
         self._magias = []  # (quando, golpes até ali): esperando ver se acertaram
         self._ultima_luta = None  # número da última luta do Salão já vista (o plugin numera)
-        self.lutas = []  # lutas de chefe terminadas desde a última leitura: (estátua, sala, venceu)
+        # lutas de chefe terminadas desde a última leitura: (estátua, sala, venceu, % do chefe)
+        self.lutas = []
+        self._arena = None  # [sala, dano_chefe ao entrar, % do chefe tirado até agora] da luta em andamento
+        self._chefe_da_ultima = None  # (sala, % do chefe) da última arena de onde ela saiu
         self.panteoes = []  # [{"porta", "liberado", "salas"}]: o plugin manda a cada poucos segundos
 
     @property
@@ -129,6 +132,7 @@ class JuizDoJogo:
                 self._curando_em = agora
             novos = self._repetidos(antes, novo, eventos_entre(antes, novo, agora - self._curando_em))
             novos += self._magias_sem_alvo(agora, novo, "magia" in novos)
+            self._medir_o_chefe(novo)
             self._ler_lutas(antes, novo)
             if "panteoes" in novo:
                 self.panteoes = novo["panteoes"]
@@ -164,10 +168,26 @@ class JuizDoJogo:
             self.estado, self._recebido_em = novo, agora
         return eventos
 
+    def _medir_o_chefe(self, novo):
+        """Quanto do chefe ela tirou na luta em andamento. O plugin soma o dano em
+        todos os chefes da sessão (em milésimos de chefe): aqui, só o da passagem
+        por esta arena. Ao sair dela, fica guardado para a luta que o plugin vai
+        mandar (ver _ler_lutas)."""
+        cena, dano = novo["cena"], novo.get("dano_chefe")
+        if self._arena is not None and self._arena[0] != cena:
+            self._chefe_da_ultima = (self._arena[0], self._arena[2])
+            self._arena = None
+        if dano is None or not eh_arena(cena):  # plugin antigo, ou fora das arenas
+            return
+        if self._arena is None or dano < self._arena[1]:  # entrou agora (ou o jogo reabriu)
+            self._arena = [cena, dano, 0.0]
+        self._arena[2] = (dano - self._arena[1]) / 10
+
     def _ler_lutas(self, antes, novo):
         """Lutas de chefe terminadas no Salão dos Deuses, de estátua ou de panteão (o
         plugin manda as últimas, numeradas: [n, estátua ("" no panteão), sala, venceu];
-        o plugin anterior não mandava a sala)."""
+        o plugin anterior não mandava a sala). Cada uma sai com o % do chefe medido
+        na arena (None se não deu para medir)."""
         lutas = novo.get("lutas")
         if lutas is None:  # plugin antigo
             return
@@ -178,7 +198,9 @@ class JuizDoJogo:
         for luta in lutas:
             if luta[0] > self._ultima_luta:
                 estatua, sala, venceu = (luta[1], luta[2], luta[3]) if len(luta) >= 4 else (luta[1], "", luta[2])
-                self.lutas.append((estatua, sala, bool(venceu)))
+                medida, self._chefe_da_ultima = self._chefe_da_ultima, None
+                chefe = medida[1] if medida and (not sala or medida[0] == sala) else None
+                self.lutas.append((estatua, sala, bool(venceu), chefe))
         self._ultima_luta = ultima
 
     def pegar_lutas(self):

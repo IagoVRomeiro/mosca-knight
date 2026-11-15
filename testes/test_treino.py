@@ -73,6 +73,83 @@ class TestePesos(unittest.TestCase):
         idx = np.sort(dados.treino)
         self.assertAlmostEqual(float(dados.pesos[idx][dados.sessao[idx] == 1].mean()), treinar.PESO_MOSCA, places=4)
 
+    def test_partidas_da_mosca_so_o_que_deu_certo(self):
+        """Das partidas dela, os quadros piores que o esperado não ensinam nada;
+        os seus, mesmo piores, ainda ensinam (com peso menor)."""
+        rng = np.random.default_rng(0)
+        n = 1800
+        retratos = rng.normal(0, 0.05, (n, 2016)).astype(np.float32)
+        recompensa = np.where(rng.random(n) < 0.05, -2.0, 0.0).astype(np.float32)
+        teclas = np.zeros((n, len(ACOES)), np.float32)
+        dados = treinar.Dados([sessao(retratos, teclas, recompensa),
+                               sessao(retratos, teclas, recompensa, "mosca_x", True)])
+        dados.normalizar()
+        vantagem = treinar.pesar_pela_vantagem(dados)
+        idx = np.sort(dados.treino)
+        dela, ruim = dados.sessao[idx] == 1, vantagem < 0
+        self.assertTrue((dados.pesos[idx][dela & ruim] == 0).all())
+        self.assertTrue((dados.pesos[idx][~dela & ruim] > 0).all())
+
+    def test_as_partidas_dela_ficam_fora_do_treino(self):
+        from unittest import mock
+        pastas = {"2026-10-21_010453": "a", "mosca_2026-10-28_121051": "b", "2026-10-28_120436_correcao": "c"}
+        with mock.patch.object(treinar, "IMITAR_A_MOSCA", False):
+            self.assertEqual(list(treinar.sessoes_usadas(pastas)), ["2026-10-21_010453", "2026-10-28_120436_correcao"])
+            # e uma versão treinada com elas não serve de ponto de partida: o que ela faz
+            # nas telas em que só a mosca cai passaria inteiro para a nova
+            self.assertTrue(treinar.herda_da_mosca(162_000))
+            self.assertTrue(treinar.herda_da_mosca(None))  # de antes de o modelo guardar isso
+            self.assertFalse(treinar.herda_da_mosca(0))
+        with mock.patch.object(treinar, "IMITAR_A_MOSCA", True):
+            self.assertEqual(treinar.sessoes_usadas(pastas), pastas)
+            self.assertFalse(treinar.herda_da_mosca(162_000))
+
+    def test_partidas_dela_seguem_indo_para_o_registro(self):
+        from unittest import mock
+        pastas = {"2026-10-21_010453": "a", "mosca_x": "b", "mosca_vazia": "c"}
+        def resumir(nome, pasta):
+            if nome == "mosca_vazia":
+                raise ValueError("need at least one array to concatenate")
+            return {"id": nome}
+        with mock.patch.object(treinar, "resumir_sessao", resumir):
+            linhas = treinar.partidas_da_mosca_para_registrar(pastas, {"2026-10-21_010453": "a"})
+        self.assertEqual(linhas, [{"id": "mosca_x"}])  # a vazia fica para o próximo treino
+
+    def test_valida_so_com_voce(self):
+        n = 12000  # 20% para validar, 1 em cada 2: 1.200 quadros seus
+        zeros, teclas = np.zeros((n, 2016), np.float32), np.zeros((n, len(ACOES)), np.float32)
+        dados = treinar.Dados([sessao(zeros, teclas, np.zeros(n)),
+                               sessao(zeros, teclas, np.zeros(n), "mosca_x", True)])
+        total = len(dados.treino) + len(dados.valid)
+        treinar.validar_com_voce(dados)
+        self.assertFalse(dados.da_mosca[dados.valid].any())
+        self.assertEqual(len(dados.treino) + len(dados.valid), total)  # nada se perde
+
+    def test_valida_com_tudo_se_tem_pouco_seu(self):
+        zeros = np.zeros((600, 2016), np.float32)
+        dados = treinar.Dados([sessao(zeros, np.zeros((600, len(ACOES)), np.float32), np.zeros(600)),
+                               sessao(np.zeros((9000, 2016), np.float32),
+                                      np.zeros((9000, len(ACOES)), np.float32), np.zeros(9000), "mosca_x", True)])
+        antes = dados.valid.copy()
+        treinar.validar_com_voce(dados)
+        np.testing.assert_array_equal(dados.valid, antes)
+
+    def test_estimador_ve_a_vida(self):
+        """Com 1 de vida a morte vem logo (retorno ruim); o olho sozinho não vê a
+        vida, o estado do jogo sim: o esperado acompanha e a vantagem não pune a
+        ação só por ela estar com pouca vida."""
+        rng = np.random.default_rng(1)
+        n = 7200
+        vida = np.where((np.arange(n) // 300) % 2 == 0, 5.0, 1.0).astype(np.float32)
+        recompensa = np.where((vida == 1) & (rng.random(n) < 0.05), -2.0, 0.0).astype(np.float32)
+        s = sessao(rng.normal(0, 0.05, (n, 2016)), np.zeros((n, len(ACOES)), np.float32), recompensa)
+        s["estado"] = np.stack([vida, np.zeros(n), np.zeros(n)], axis=1).astype(np.float32)
+        dados = treinar.Dados([s])
+        dados.normalizar()
+        idx = np.sort(dados.treino)
+        esperado = treinar.valor_esperado(dados, idx)
+        self.assertLess(esperado[vida[idx] == 1].mean(), esperado[vida[idx] == 5].mean() - 0.5)
+
     def test_toque_curto_no_k_e_magia(self):
         y = np.zeros((60, len(ACOES)), np.float32)
         f, m = ACOES.index("Foco"), ACOES.index("Magia")
@@ -154,6 +231,76 @@ class TesteMain(unittest.TestCase):
         usos = [n.id for n in ast.walk(main)
                 if isinstance(n, ast.Name) and n.lineno > apagadas.get(n.id, 10**9)]
         self.assertEqual(usos, [])
+
+
+class TesteTreinoInteiro(unittest.TestCase):
+    """O treinar.py do começo ao fim, numa pasta de mentira: uma gravação sua e uma
+    partida dela."""
+
+    def treinar(self, raiz, registrados):
+        import contextlib
+        import io
+        from unittest import mock
+        import registro
+        saida = raiz / "modelo_desafiante.npz"
+        trocas = dict(
+            PASTA_GRAVACOES=raiz / "gravacoes", PASTA_GRAVACOES_MOSCA=raiz / "gravacoes_mosca",
+            PASTA_CACHE=raiz / "cache_olho", PASTA_ESPECIALISTAS=raiz / "especialistas",
+            ARQUIVO_MODELO=raiz / "modelo_mosca.npz", ARQUIVO_DESAFIANTE=saida, ARQUIVO_SAIDA=saida,
+            ARQUIVO_INFO_MODELO=saida.with_suffix(".json"), EPOCAS=2, IMITAR_A_MOSCA=False,
+            registrar_treino=lambda sessoes, treino, modelo, pastas: registrados.append((sessoes, treino)) or ("ok", 7),
+        )
+        texto = io.StringIO()
+        with contextlib.ExitStack() as pilha:
+            for nome, valor in trocas.items():
+                pilha.enter_context(mock.patch.object(treinar, nome, valor))
+            pilha.enter_context(mock.patch.object(registro.Supabase, "do_env", classmethod(lambda cls: None)))
+            pilha.enter_context(mock.patch.object(treinar.os, "nice", lambda n: None))
+            pilha.enter_context(mock.patch.object(treinar.sys, "argv", ["treinar.py", "--arquitetura", "mlp"]))
+            pilha.enter_context(contextlib.redirect_stdout(texto))
+            try:
+                treinar.main()
+            except SystemExit:
+                pass
+        return saida, texto.getvalue()
+
+    def test_so_as_suas_gravacoes_ensinam_e_as_dela_seguem_registradas(self):
+        import tempfile
+        from pathlib import Path
+        from mosca.aprendizado import Gravador
+        raiz = Path(tempfile.mkdtemp())
+        rng = np.random.default_rng(0)
+        for base, sufixo in ((raiz / "gravacoes", ""), (raiz / "gravacoes_mosca", "_2")):
+            g = Gravador(base, sufixo)
+            for i in range(400):
+                teclas = np.zeros(len(ACOES), bool)
+                teclas[0] = i % 40 < 20
+                g.adicionar(rng.integers(0, 255, (90, 160, 3), dtype=np.uint8), teclas)
+            g.parar()
+        registrados = []
+        saida, texto = self.treinar(raiz, registrados)
+        self.assertTrue(saida.exists(), texto)
+        sessoes, treino = registrados[0]
+        nomes = [s["id"] for s in sessoes]
+        self.assertEqual(len(treino["sessoes"]), 1)  # no treino, só a sua
+        self.assertFalse(treino["sessoes"][0].startswith("mosca_"))
+        self.assertEqual(treino["quadros"], 400)
+        self.assertEqual(treino["config"]["quadros_mosca"], 0)
+        self.assertEqual(sum(n.startswith("mosca_") for n in nomes), 1)  # a dela continua indo para o Supabase
+        with np.load(saida) as modelo:
+            self.assertEqual(int(modelo["quadros_mosca"]), 0)
+        Imitacao.carregar(saida)  # o painel abre o modelo novo
+        self.assertTrue(any((raiz / "gravacoes_mosca").iterdir()))  # e a partida dela não foi apagada
+        # a versão nova, sem as partidas dela, já serve de ponto de partida do próximo treino
+        _, texto = self.treinar(raiz, registrados)
+        self.assertIn("candidata #7", texto)
+        # uma de antes (sem a marca) não serve: carregaria o que fazia nas telas dela
+        with np.load(saida) as modelo:
+            antiga = {k: modelo[k] for k in modelo.files if k != "quadros_mosca"}
+        np.savez(saida, **antiga)
+        _, texto = self.treinar(raiz, registrados)
+        self.assertIn("fica de fora: foi treinada com as partidas dela", texto)
+        self.assertNotIn("candidata #7", texto)
 
 
 class TestePartirDaMelhor(unittest.TestCase):
