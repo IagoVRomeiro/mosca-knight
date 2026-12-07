@@ -303,14 +303,14 @@ class CapturaJanela:
                 return self._vazio
             g = self.janela.get_geometry()
             raw = self.janela.get_image(0, 0, g.width, g.height, self._X.ZPixmap, 0xFFFFFFFF)
+            # O Wine desenha barra de título e borda; o filho marca onde começa o jogo
+            filhos = self.janela.query_tree().children
+            bx, by = (filhos[0].get_geometry().x, filhos[0].get_geometry().y) if filhos else (0, 0)
         except Exception:  # janela fechou ou mudou: procura de novo no próximo quadro
             self.janela = None
             self.aviso = f"Janela \"{self.nome}\" não encontrada"
             return self._vazio
         self.aviso = None
         bgra = np.frombuffer(raw.data, np.uint8).reshape(g.height, g.width, 4)
-        # O Wine desenha barra de título e borda; o filho marca onde começa o jogo
-        filhos = self.janela.query_tree().children
-        bx, by = (filhos[0].get_geometry().x, filhos[0].get_geometry().y) if filhos else (0, 0)
         bgra = bgra[by : g.height - bx, bx : g.width - bx]
         return bgra[::2, ::2, 2::-1]  # BGRA -> RGB, metade da resolução
