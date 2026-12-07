@@ -1,6 +1,8 @@
 """Treino: pesos pela recompensa, fases de ataque, olho e as redes que aprendem."""
 
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -331,6 +333,111 @@ class TesteAprende(unittest.TestCase):
         modelo = self.aprende("conectoma", 10, grupos)
         ativ = modelo.atividades(np.zeros(modelo.w1.shape[0], np.float32))
         self.assertEqual(len(ativ["descendente"]), len(grupos["grupos_descendente"]))
+
+
+def gravar_estado(pasta, vida, alma, dano_chefe, cenas_quadro):
+    """Uma parte de gravação só com as colunas do plugin que estado_da_sessao lê
+    (cena "" = quadro sem o plugin)."""
+    nomes = sorted({c for c in cenas_quadro if c})
+    n = len(cenas_quadro)
+    np.savez(pasta / "parte_000.npz", teclas=np.zeros((n, len(ACOES)), bool),
+             jogo_vida=np.array(vida, np.float32), jogo_vida_azul=np.zeros(n, np.float32),
+             jogo_alma=np.array(alma, np.float32), jogo_dano_chefe=np.array(dano_chefe, np.float32),
+             jogo_cena=np.array([nomes.index(c) if c else -1 for c in cenas_quadro], np.int16),
+             jogo_cenas=np.array(nomes, dtype=str))
+
+
+class TesteEstadoDoJogo(unittest.TestCase):
+    def coluna(self, estado, nome):
+        return estado[:, treinar.ESTADO_JOGO.index(nome)]
+
+    def test_estado_da_sessao(self):
+        nan = np.nan
+        # 2 quadros sem plugin, 3 na oficina, 5 na arena, 2 na oficina, 3 de novo na arena
+        cenas = [""] * 2 + ["GG_Workshop"] * 3 + ["GG_Gruz_Mother"] * 5 + ["GG_Workshop"] * 2 + ["GG_Gruz_Mother"] * 3
+        vida = [nan, nan, 5, 5, 5, 5, 4, 3, 2, 1, 0, 5, 5, 5, 5]
+        alma = [nan, nan, 0, 0, 0, 33, 66, 99, 20, 20, 0, 0, 0, 0, 0]
+        dano = [nan, nan, 400, 400, 400, 400, 600, 800, 900, 1500, 1500, 1500, 1500, 1700, 1900]
+        with tempfile.TemporaryDirectory() as d:
+            gravar_estado(Path(d), vida, alma, dano, cenas)
+            e = treinar.estado_da_sessao(Path(d), 17)  # 2 quadros a mais: a gravação cresceu
+        self.assertEqual(e.shape, (17, len(treinar.ESTADO_JOGO)))
+        np.testing.assert_array_equal(self.coluna(e, "com_plugin"), [0, 0] + [1] * 13 + [0, 0])
+        np.testing.assert_array_equal(self.coluna(e, "vida")[:12], [0, 0, 5, 5, 5, 5, 4, 3, 2, 1, 0, 5])
+        np.testing.assert_array_equal(self.coluna(e, "vida_baixa")[:12], [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0])
+        np.testing.assert_array_equal(self.coluna(e, "alma_para_curar")[5:9], [1, 1, 1, 0])
+        np.testing.assert_array_equal(self.coluna(e, "na_arena")[:12], [0] * 5 + [1] * 5 + [0, 0])
+        # desde a entrada na arena, até o chefe inteiro (1000); na volta recomeça do zero
+        np.testing.assert_allclose(self.coluna(e, "chefe_tirado")[:15],
+                                   [0] * 5 + [0, 0.2, 0.4, 0.5, 1.0] + [0, 0] + [0, 0.2, 0.4], atol=1e-6)
+        self.assertFalse(e[15:].any())
+
+    def test_estimador_sabe_da_vida(self):
+        """Com pouca vida o que vem depois é pior, e a tela não mostra isso: com o
+        estado do jogo, o estimador erra menos o retorno esperado."""
+        n = 7200
+        baixa = (np.arange(n) // 600) % 3 == 0  # trechos de 20 s com 1 máscara
+        recompensa = np.where(baixa, -0.1, 0.0).astype(np.float32)
+        # a tela é sempre igual: só o estado do jogo pode explicar o retorno
+        s = sessao(np.zeros((n, 2016), np.float32), np.zeros((n, len(ACOES)), np.float32), recompensa)
+        s["estado"] = np.zeros((n, len(treinar.ESTADO_JOGO)), np.float32)
+        s["estado"][:, treinar.ESTADO_JOGO.index("com_plugin")] = 1
+        s["estado"][:, treinar.ESTADO_JOGO.index("vida_baixa")] = baixa
+        dados = treinar.Dados([s])
+        dados.normalizar()
+        idx = np.sort(dados.treino)
+        erro = {com: np.var(dados.retorno[idx] - treinar.valor_esperado(dados, idx, com_estado=com))
+                for com in (False, True)}
+        self.assertLess(erro[True], 0.5 * erro[False])
+        treinar.pesar_pela_vantagem(dados)  # e o treino escolhe o que erra menos
+        self.assertEqual(dados.estimador["usado"], "com_estado")
+
+    def test_sem_nada_a_explicar_fica_o_de_antes(self):
+        n = 1800
+        dados = treinar.Dados([sessao(np.zeros((n, 2016), np.float32), np.zeros((n, len(ACOES)), np.float32),
+                                      np.zeros(n))])
+        dados.normalizar()
+        treinar.pesar_pela_vantagem(dados)
+        self.assertEqual(dados.estimador["usado"], "so_tela")
+
+    def test_sessao_sem_estado_fica_zerada(self):
+        n = 400
+        dados = treinar.Dados([sessao(np.zeros((n, 2016), np.float32), np.zeros((n, len(ACOES)), np.float32),
+                                      np.zeros(n))])
+        self.assertEqual(dados.estado.shape, (n, len(treinar.ESTADO_JOGO)))
+        self.assertFalse(dados.estado.any())
+
+
+class TesteEspecialista(unittest.TestCase):
+    def test_validacao_so_com_as_suas(self):
+        zeros = lambda n: (np.zeros((n, 2016), np.float32), np.zeros((n, len(ACOES)), np.float32), np.zeros(n))
+        dados = treinar.Dados([sessao(*zeros(3000), "mosca_x", True), sessao(*zeros(1500), "voce")])
+        self.assertTrue(treinar.validar_com_as_suas(dados))
+        self.assertTrue(len(dados.valid) and not dados.da_mosca[dados.valid].any())
+        poucos = treinar.Dados([sessao(*zeros(3000), "mosca_x", True), sessao(*zeros(300), "voce")])
+        antes = poucos.valid.copy()
+        self.assertFalse(treinar.validar_com_as_suas(poucos))  # 30 quadros seus: fica tudo
+        np.testing.assert_array_equal(poucos.valid, antes)
+
+    def test_especialista_nao_precisa_imitar_melhor(self):
+        """Partindo de uma versão que já imita bem e com um passo minúsculo, não dá
+        para melhorar MELHORA_MINIMA: a geral desiste, o especialista segue com a
+        época treinada (as lutas decidem)."""
+        dados = dados_do_jogo_demo()
+        antes = treinar.EPOCAS, treinar.TAXA_AJUSTE
+        treinar.EPOCAS = 4
+        try:
+            boa, _, _ = treinar.treinar(dados, "mlp")
+            base = {**boa.para_salvar(), "media": dados.media, "desvio": dados.desvio, "acoes": np.array(ACOES)}
+            base = {k: v.copy() for k, v in base.items()}
+            treinar.EPOCAS, treinar.TAXA_AJUSTE = 1, 1e-7
+            _, _, aprendeu_geral = treinar.treinar(dados, "mlp", base)
+            rede, _, aprendeu_esp = treinar.treinar(dados, "mlp", base, exigir_melhora=False)
+        finally:
+            treinar.EPOCAS, treinar.TAXA_AJUSTE = antes
+        self.assertFalse(aprendeu_geral)
+        self.assertTrue(aprendeu_esp)
+        self.assertFalse(np.array_equal(rede.p["w2"], base["w2"]))  # a época treinada, não a base
 
 
 if __name__ == "__main__":
