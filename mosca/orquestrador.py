@@ -14,6 +14,7 @@ from PyQt6 import QtCore, QtGui
 from comparar import melhoria_percentual
 from registro import registrar_partida, marcar_torneio
 from .aprendizado import Gravador, Imitacao, Torneio
+from .cerebro import DecisaoSorteada
 from .correcao import Correcao
 from .curriculo import Curriculo
 from .especialistas import PASTA_ESPECIALISTAS, Especialistas
@@ -59,6 +60,7 @@ class Orquestrador(QtCore.QObject):
         self.loop = DetectorLoop()
         self.explorador = ExploradorSalas() if self.hud is not None else None
         self.juiz = None  # eventos de dentro do jogo (mod/MoscaEventos); sem ele, pela tela
+        self.decisao = DecisaoSorteada()  # nas lutas, teclas sorteadas pela vontade
         if self.hud is not None:
             self.pela_posicao = DetectoresPelaPosicao()
             self.perigos = MemoriaDePerigos()
@@ -810,6 +812,15 @@ class Orquestrador(QtCore.QObject):
         self._avisar("🏛 Só no salão: ela não sai da sala das estátuas" if ligado
                      else "🏛 Só no salão desligado: ela pode sair da sala das estátuas", 6)
 
+    def _sortear_na_luta(self, acoes):
+        """Numa arena de chefe, com ela jogando, as teclas saem sorteadas pela
+        vontade do cérebro (cerebro.DecisaoSorteada); fora, o limiar de sempre."""
+        estado = self._estado_jogo if self._mosca_joga else None
+        if estado is None or not eh_arena(estado["cena"]):
+            self.decisao.reiniciar()
+            return acoes
+        return self.decisao.decidir(acoes)
+
     def _longe_dos_espinhos(self, acoes):
         """Na beira de onde ela já caiu em espinhos ou ácido, não anda nem esquiva
         para lá (juiz.MemoriaDePerigos); nem para as saídas da sala das estátuas."""
@@ -1074,6 +1085,7 @@ class Orquestrador(QtCore.QObject):
         _, acoes = self.cerebro.passo(imagem)
         self._ler_hud(imagem)  # depois do cérebro: usa o movimento que o olho viu
         self._parar_com_esc()
+        acoes = self._sortear_na_luta(acoes)  # antes dos reflexos: eles vetam o que foi sorteado
         acoes = self._longe_dos_espinhos(acoes)
         gravacao = None
         suas = self._vigiar_correcao()
