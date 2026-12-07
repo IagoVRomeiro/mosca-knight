@@ -5,7 +5,7 @@ o NeuroMechFly (FlyGym), o cérebro pode ser a fiação real do conectoma FlyWir
 e ela joga só vendo a tela e apertando teclas.
 
 Quase tudo aconteceu em dois dias, 13 e 14/10/2026, e continuou em 16, 18, 19,
-20, 21, 22, 24, 25 e 28/10, em 01 e 15/11 e em 06/12: 124 commits, 138 treinos
+20, 21, 22, 24, 25 e 28/10, em 01 e 15/11 e em 06/12: 125 commits, 138 treinos
 (até a #136, 94 gerais e 42 especialistas de um chefe) e 3.054 partidas da mosca
 (~38 h de jogo) registradas no Supabase.
 
@@ -80,9 +80,10 @@ jogo (seções 15 e 16, as mudanças de 01/11 e 15/11, fora do git) e no noteboo
   por volta das 20:40, respondeu erro 526; às 21:29 já respondia de novo.
 - **`notebook.py trazer` consertado (06/12 21:55):** de 21/10 a 06/12, ele não
   achava nenhum treino geral novo e sempre respondia "Nada novo" (seção 19).
-- **Git:** a linha única está no `master` do GitHub. No PC do jogo, o histórico
-  de antes da reescrita ficou guardado no branch local
-  `backup/master-local-2026-10-24` (seção 20).
+- **Git:** a linha única está no branch `juncao-2026-12-06` do GitHub. O `master`
+  de lá ainda é o do notebook de 06/12, sem o trabalho do PC do jogo: falta
+  avançá-lo até a junção. No PC do jogo, o histórico de antes da reescrita ficou
+  guardado no branch local `backup/master-local-2026-10-24` (seção 20).
 - **Juiz:** desde 14/10 03:16, um plugin dentro do jogo conta exatamente o que
   aconteceu (dano, cura, morte, geo, golpes, inimigos mortos, sala, posição,
   dano no chefe, sombra). Desde 20/10 15:05, perder no Salão dos Deuses também
@@ -894,9 +895,12 @@ ganhar esse ponto nas arenas, basta somar essas colunas ao `ESTADO_JOGO`.
 deles adaptados ao formato único do estado do jogo e à validação única. Ainda
 não testado no jogo.
 
-**No git.** O `master` antigo do PC do jogo (o histórico de antes da reescrita)
-ficou guardado no branch local `backup/master-local-2026-10-24`. Pode ser apagado
-quando a linha única estiver rodando no jogo.
+**No git.** A junção está no branch `juncao-2026-12-06`, no GitHub e no PC do
+jogo. O `master` do GitHub não foi mexido: avança até a junção sem forçar nada,
+porque ela contém todos os commits dele. O `master` antigo do PC do jogo (o
+histórico de antes da reescrita) ficou guardado no branch local
+`backup/master-local-2026-10-24`, e pode ser apagado quando a linha única
+estiver rodando no jogo.
 
 ---
 
