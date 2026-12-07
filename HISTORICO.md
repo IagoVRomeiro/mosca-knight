@@ -5,33 +5,47 @@ o NeuroMechFly (FlyGym), o cérebro pode ser a fiação real do conectoma FlyWir
 e ela joga só vendo a tela e apertando teclas.
 
 Quase tudo aconteceu em dois dias, 13 e 14/10/2026, e continuou em 16, 18, 19,
-20 e 21/10: 101 commits, 78 versões treinadas (4 delas especialistas de um
-chefe), 1.225 partidas da mosca (~23,9 h de jogo) registradas no Supabase.
+20, 21 e 24/10, com uma revisão em 06/12: 115 commits até 24/10, pelo menos 104
+treinos (o #104 é citado em 21/10 21:38) e, até 21/10 03:20, 1.225 partidas da
+mosca (~23,9 h de jogo) registradas no Supabase.
 
 Os horários vêm dos commits do git (a partir de 13/10 18:27) e dos treinos
 registrados no Supabase. O que veio antes do primeiro commit está marcado como
-**"antes das 18:27"**.
+**"antes das 18:27"**. A revisão de 06/12 foi feita no notebook, sem o jogo:
+os números de luta mais recentes aqui são de 21/10.
 
-## Onde estamos (21/10, 03:20)
+## Onde estamos (06/12, 21:15)
 
-- **Campeã:** #68 (rede inventada, com memória), desde 20/10 ~16:20: venceu a
-  #64 por −9,7 × −16,3 por minuto (+41%), e depois da #69 à #74.
-- **Em disputa:** #76 (conectoma, a primeira da regra "a outra arquitetura a
-  cada 3 treinos").
-- **Currículo de chefes:** desde 21/10 01:08, um chefe de cada vez. Ela passa
-  para a próxima estátua quando vence 7 das últimas 10 lutas, revisa um chefe
-  já dominado a cada 4 lutas, e o painel pede exemplos seus se ela empacar.
-- **Especialistas por chefe:** desde 21/10 01:30, cada arena ganha um cérebro
-  próprio, treinado só com as lutas dela, a cada 10 lutas. O novo joga as 10
-  seguintes e assume se vencer pelo menos tanto quanto antes. Fora das arenas
-  joga a versão geral, como sempre. Desde 01:43, as lutas de panteão também
-  contam (por chefe), e parar uma gravação treina o especialista de cada arena
-  onde você lutou pelo menos 1 min. Já em uso: Soul Warrior (#77, 2 vitórias
-  em 10, contra 0 em 10 da geral) e Failed Champion (#78).
-- **Currículo, até agora:** nenhum chefe dominado. A Gruz Mother foi pulada
-  depois de 60 min sem domínio (1 vitória nas últimas 10); agora é o False
-  Knight. Ela ainda perde quase todas as lutas: falta exemplo seu por chefe.
-- **Panteões:** desde 03:10 recomeçam sozinhos depois de cada tentativa, e o
+- **Novidades de 06/12 (seção 16), ainda não testadas no jogo:**
+  - nas arenas, as teclas saem **sorteadas pela vontade do cérebro**, em vez do
+    limiar fixo, para ela variar e o treino aprender com a variação;
+  - o **retorno esperado** (a base da vantagem) ganha uma versão que sabe a vida,
+    a alma e quanto do chefe já saiu; cada treino usa a que errar menos;
+  - o **especialista** é validado só pelas suas lutas e não precisa mais imitar
+    melhor que a base: as 10 lutas de avaliação decidem.
+- **A revisão de 06/12 (seção 15):** o olho e a fiação central são da mosca de
+  verdade; o jeito de aprender não é. Ela aprende imitando você, por
+  retropropagação, em lotes entre as sessões.
+- **Melhor resultado contra chefe:** o especialista da Gruz Mother (#80) chegou a
+  vencer 7 de 10 lutas (21/10). Soul Warrior: 2 de 10 (#77).
+- **Campeã geral:** a última registrada neste diário é a #68 (rede inventada, com
+  memória), desde 20/10 ~16:20. As disputas depois de 21/10 03:04 estão no
+  Supabase e no PC do jogo e não entraram aqui.
+- **Currículo de chefes:** um chefe de cada vez. Desde 21/10 22:03, ela domina um
+  chefe com **10 vitórias dela, sem a sua ajuda, no Sintonizado**, e o cérebro que
+  venceu fica guardado. Desde 14:54, ela não pula o chefe nem revisa os já
+  dominados; a cada 30 min empacada, o painel pede lutas suas contra ele.
+- **Especialistas por chefe:** cada arena tem um cérebro próprio. Desde 21/10
+  21:38, o candidato reveza as lutas com o atual e sai assim que não puder mais
+  alcançá-lo. Desde 23:29, as suas lutas pesam 2× no treino dele e as dela 0,5×.
+- **Reflexos nas lutas:** para na beira dos espinhos, não esquiva contra a parede
+  (21/10 23:00) e, com o reflexo de mira (23:29), não golpeia nem solta magia sem
+  o inimigo onde pegam: com ele atrás, ela vira. Estes dois usam a posição do
+  Cavaleiro e do inimigo, que vem do plugin, não da tela (seção 15).
+- **Registro:** em 06/12 o Supabase respondeu erro 526, provavelmente o projeto
+  pausado por inatividade (no plano grátis, depois de ~1 semana sem uso). Dá para
+  restaurar no painel do Supabase; até lá, treinos e partidas não são registrados.
+- **Panteões:** desde 21/10 03:10 recomeçam sozinhos depois de cada tentativa, e o
   painel avisa quando todos os chefes de um panteão estiverem dominados.
 - **Onde ela treina:** nas estátuas do **Salão dos Deuses**, no automático:
   desde 20/10 16:06, ao fim de cada luta, perdendo ou vencendo, o plugin a
@@ -113,6 +127,18 @@ Cada solução que foi trocada por outra melhor, com o período em que esteve em
 | Resultado das lutas de chefe | Só as iniciadas numa estátua | 20/10 14:44 → 21/10 01:43 | Toda luta de chefe, de estátua ou de panteão, pela sala |
 | Recomeçar um panteão | Você, a cada tentativa | 14/10 19:35 → 21/10 03:10 | Plugin: volta à porta e recomeça o mesmo panteão |
 | Desenho do cérebro | Amostra de ~17 mil neurônios, como no FlyWire | 13/10 → 21/10 00:44 | Silhueta dos 139 mil e posições mais simétricas (só a ilustração) |
+| Sair da sala das estátuas | Livre | antes das 18:27 → 21/10 04:08 | Vetado perto das saídas (botão "Só no salão" desde 04:11) |
+| Pular e revisar chefes no currículo | Pula depois de 60 min sem domínio; revisa um dominado a cada 4 lutas | 21/10 01:08 → 14:54 | Desligados: só troca quando dominar ou quando você escolher outra estátua |
+| Começar um treino | Na hora | 13/10 17:59 → 21/10 16:46 | Só com memória livre (4,5 GB o geral, 3 GB o de especialista) |
+| Avaliar um especialista | O candidato jogava as 10 lutas sozinho | 21/10 01:30 → 21:38 | Reveza com o atual e sai assim que não pode mais alcançá-lo |
+| Domínio de um chefe | 7 das últimas 10 | 21/10 01:08 → 22:03 | 10 vitórias dela, sem a sua ajuda, no Sintonizado |
+| Esquiva contra a parede | Livre | antes das 18:27 → 21/10 23:00 | Vetada perto de uma parede já batida; esquiva (−0,1) e golpe (−0,05) na parede punidos |
+| Golpe e magia sem alvo | Livres | antes das 18:27 → 21/10 23:29 | Reflexo de mira: vetados com o inimigo fora do alcance; com ele atrás, ela vira |
+| Peso das lutas no especialista | Como no treino geral | 21/10 01:30 → 23:29 | As suas 2×, as dela 0,5× |
+| Apertar as teclas | Limiar fixo (aperta acima de 0,5, solta abaixo de 0,35) | antes das 18:27 → 06/12 | Nas arenas, sorteadas pela vontade (temperatura 0,5, um sorteio a cada 0,2 s) |
+| Retorno esperado (base da vantagem) | Estimador linear só com a periferia do olho | 13/10 21:45 → 06/12 | Dois estimadores, só a tela e tela + estado do jogo; cada treino usa o que errar menos |
+| Validação do especialista | Todos os quadros da arena (a maioria dela) | 21/10 01:30 → 06/12 | Só as suas lutas na arena (com pelo menos ~10 s delas) |
+| Filtro "aprendeu algo" no especialista | Precisava imitar melhor que a base | 21/10 01:30 → 06/12 | Sem filtro: sempre vira candidato, e as 10 lutas decidem |
 
 ---
 
@@ -252,6 +278,9 @@ vieram duas campeãs mlp com memória (#29 e #35), de novo o cérebro real (#40 
 #52, #56 e #64 aconteceram numa sala sem inimigos e valem pouco (seção 10).
 Entre as vitórias, muitos **empates**: por isso, às 18:22, o torneio passou a dar
 mais tempo a quem está na frente e o treino passou a aproveitar quem empatou.
+
+Depois da #78, as disputas e os treinos (até pelo menos o #104, em 21/10) ficaram
+no Supabase e no PC do jogo e não entraram nesta tabela.
 
 ## 4. Ajustes de comportamento (13/10 23:28 → 14/10 01:12)
 
@@ -475,6 +504,133 @@ curar faria diferença. Em ~2 h na mesma luta, nada melhorou (≈0,4 vitória e
 chefe depois do primeiro golpe. Medido: nas lutas vencidas, ~96% do chefe por
 luta, como deveria. A média alta vinha das muitas derrotas perto do fim.
 
+## 12. Presa no salão, um chefe até o fim e um painel de chefes (21/10, 03:45 → 16:46)
+
+| Data e hora | O que entrou | Por quê |
+|---|---|---|
+| 21/10 03:45 | Painel de evolução lê **todas** as partidas, de 1.000 em 1.000, e mostra currículo e especialistas | lia só as primeiras 1.000 (o limite da consulta) |
+| 21/10 04:08 | **Ela não sai da sala das estátuas**: perto de uma saída, andar, esquivar ou investir para lá é vetado | a única saída que ela usava era a da esquerda, até o GG_Atrium, e lá ficava perdida |
+| 21/10 04:11 | Botão **"Só no salão"** no painel | ligar e desligar essa trava |
+| 21/10 14:54 | **Currículo sem pular nem revisar** | a Gruz Mother foi pulada por tempo; com um especialista por chefe, treinar um não faz esquecer o outro |
+| 21/10 15:02 | **Painel de chefes** (`chefes.py`): cada chefe, suas lutas e as dela | % do chefe tirado por luta, vitórias nas últimas 10, dano tomado, você × ela por minuto |
+| 21/10 15:10 | Currículo, panteões e especialistas só no painel de chefes | a Evolução fica com a melhora versão a versão |
+| 21/10 16:46 | **Treino espera memória livre** | às 16:41 um treino (~3,5 GB) somado a outro programa (~4 GB) esgotou os 14 GB, e o sistema fechou o jogo |
+
+## 13. Lutar melhor: domínio de verdade, parede e mira (21/10, 21:38 → 23:29)
+
+| Data e hora | O que entrou | Por quê |
+|---|---|---|
+| 21/10 21:38 | **Especialista candidato reveza** as lutas com o atual e sai assim que não puder mais alcançá-lo | o especialista da Gruz Mother que vencia 7 de 10 (#80) ficou de fora enquanto um candidato (#104) perdia 6 de 6 |
+| 21/10 22:03 | **Domínio: 10 vitórias dela, sem a sua ajuda, no Sintonizado**, e o cérebro que venceu fica guardado em `especialistas/dominados/` | "7 das últimas 10" podia vir de sorte; vitória com a sua ajuda não é dela |
+| 21/10 23:00 | **Reflexo da parede**: esquiva contra uma parede já batida é vetada; esquiva (−0,1) e golpe (−0,05) na parede punidos | em 53 min de luta: 92 esquivas por minuto, 58% contra a parede; 140 golpes por minuto, só 8% acertando |
+| 21/10 23:29 | **Reflexo de mira**: golpe com o inimigo fora do alcance é vetado; com ele atrás, ela vira; bola de fogo sem o inimigo na frente também é vetada. Golpe no vazio −0,05. No especialista, as suas lutas passam a pesar 2× e as dela 0,5× | o especialista da Gruz Mother imitava o próprio spam: Atacar e Esquiva em ~90% dos quadros |
+
+**O problema era o jeito de lutar.** Esquiva e golpe sem parar, virada para a
+parede ou para o lado errado, em vez de desviar, acertar e usar a magia na hora
+certa. Os dois reflexos novos usam o que o plugin sabe: a posição real do
+Cavaleiro e, desde 23:29, a do inimigo vivo mais perto e para onde o Cavaleiro
+olha. O cérebro continua vendo só a tela; os reflexos, não (seção 15).
+
+## 14. Nome novo (24/10, 20:50 → 23:28)
+
+| Data e hora | O que entrou |
+|---|---|
+| 24/10 20:50 | **README**: a ideia, como funciona, como rodar e os créditos |
+| 24/10 23:20 | O projeto vira **Mosca Knight** (no GitHub, `mosca-jogadora` → `mosca-knight`) |
+| 24/10 23:28 | Os atalhos acham o painel mesmo com espaço no caminho da pasta |
+
+## 15. O aprendizado é realista? (revisão de 06/12)
+
+Lendo o código inteiro, a pergunta "é assim que uma mosca aprende?" tem duas
+respostas: boa parte da **estrutura do cérebro** é da mosca; o **jeito de
+aprender** não é.
+
+| Parte | É da mosca? | Por quê |
+|---|---|---|
+| Olho | Perto | 18 × 32 blocos na periferia (576), contra ~750 omatídeos por olho na Drosophila; brilho e movimento, os canais que ela mais usa; memória de 1 s e 4 s. Diferenças: tons de cinza (ela vê UV, azul e verde), 30 quadros por segundo (ela percebe bem mais rápido) e uma tela plana em vez de quase 360° |
+| Fiação central | Sim | 654 grupos visuais, 1.500 centrais e 932 descendentes, com as ligações e os sinais (excitatório e inibitório) reais do FlyWire v783. O treino só ajusta o ganho de cada grupo |
+| Entrada e saída do conectoma | Não | Do olho até os grupos visuais e dos descendentes até as teclas, as camadas são aprendidas, sem fiação real. A de entrada faz o papel do lobo óptico, que tem cerca de 2/3 dos neurônios da mosca |
+| Grupos em vez de neurônios | Simplificado | Cada tipo celular de cada lado vira uma unidade. No corpo de cogumelo, onde a mosca de verdade aprende, milhares de células de Kenyon viram poucos grupos |
+| Como aprende | Não | Retropropagação com Adam, em lotes, entre as sessões. Na mosca, a dopamina muda sinapses específicas do corpo de cogumelo, aos poucos e durante a experiência |
+| Com quem aprende | Não | Quase tudo vem de imitar você. A dopamina como "surpresa" (a vantagem do AWR) é uma analogia: aqui ela decide quanto pesa cada quadro imitado |
+| Dopamina no painel | Ilustração | Os PAM e PPL1 acendem com os eventos do jogo, mas não participam do treino |
+| Corpo 3D | Ilustração | A mosca do NeuroMechFly repete as teclas que o cérebro já mandou; as teclas não saem das patas |
+| Reflexos | Em parte | Parar na beira, mudar de ideia e escapar lembram reflexos de inseto. Mas os de parede e de mira usam a posição exata do Cavaleiro e do inimigo, que vem do plugin, não da tela |
+
+**Como contar isso.** Nenhuma mosca de verdade aprende a lutar contra um chefe:
+ela aprende associações simples (um cheiro com um choque, uma cor com calor) em
+poucas tentativas. O projeto é um **agente inspirado na mosca**, com o olho e a
+fiação central dela, que aprende como uma IA aprende. E, nas arenas, desde
+21/10 23:29, "ela joga só vendo a tela" vale para o cérebro, não para os reflexos.
+
+**Ela consegue derrotar chefes?** Os fáceis, sim: a Gruz Mother (44 vitórias em
+167 lutas até 21/10 03:20; o especialista #80 chegou a 7 de 10) e o Soul Warrior
+(2 de 10). Na média das arenas, 0,3 chefe por minuto contra 1,8 seu. Viáveis no
+Sintonizado: Vengefly King, Gruz Mother, False Knight, Massive Moss Charger e
+Brooding Mawlek. Difíceis: Hornet, Soul Master e Nailmasters. Improváveis com o
+desenho atual: Mantis Lords (ela caía nos espinhos 11,7 vezes por minuto), Traitor
+Lord, Grimm e daí para cima. A revisão achou quatro motivos para ela empacar:
+
+1. **Ela nunca experimentava.** A tecla saía sempre que a vontade passava de 50%:
+   na mesma situação, a mesma ação. A vantagem só aprende com o que varia, então
+   as lutas dela só confirmavam o que ela já fazia (2 h na Gruz Mother sem melhorar).
+2. **O treino escolhia por imitação, não por luta.** O especialista era validado
+   com todos os quadros da arena, quase todos dela, e só virava candidato se
+   previsse aquelas teclas melhor que a base. Ganhava quem repetia melhor o
+   próprio spam, e um cérebro que lutasse melhor fazendo diferente era barrado
+   antes de lutar.
+3. **O retorno esperado era cego para a luta.** O estimador via só a periferia do
+   olho: não sabia se ela tinha 1 máscara ou 5, nem se o chefe estava quase morto.
+4. **As teclas saem com atraso.** A vontade de cada tecla passa por uma média que
+   guarda 75% do quadro anterior: com 70% de vontade, leva ~5 quadros (~170 ms)
+   para virar tecla. Ficou para depois (Próximos passos).
+
+## 16. Três mudanças para ganhar de chefe (06/12, 21:15)
+
+| Data e hora | O que mudou | Por quê |
+|---|---|---|
+| 06/12 21:15 | **Teclas sorteadas nas arenas** (`DecisaoSorteada`, em `mosca/cerebro.py`) | ela fazia sempre a mesma coisa na mesma situação |
+| 06/12 21:15 | **Retorno esperado com o estado do jogo** (`valores_esperados`, em `treinar.py`) | o estimador não sabia a vida, a alma nem quanto do chefe já tinha saído |
+| 06/12 21:15 | **Especialista validado pelas suas lutas e sem o filtro de imitação** (`treinar.py`) | ganhava o especialista que repetia o próprio spam |
+
+**O sorteio.** Nas arenas, com ela jogando, cada tecla é sorteada pela vontade do
+cérebro. A temperatura (0,5) concentra o sorteio nas decisões em dúvida: com 95%
+ou 5% de vontade quase nada muda; com 60%, ela aperta ~69% das vezes. Cada
+sorteio vale 0,2 s, para a tecla não piscar, e de um par oposto sorteado junto
+fica o de mais vontade. O sorteio vem antes dos reflexos, que continuam vetando,
+e a gravação guarda a tecla que foi ao jogo: o treino vê o que ela fez de fato.
+Fora das arenas nada muda. `DecisaoSorteada.TEMPERATURA = 0` volta ao limiar fixo.
+
+**O retorno esperado.** O plugin já mandava, quadro a quadro, a vida, a alma e um
+contador do dano em chefes (em milésimos da vida de cada um). O treino agora tira
+disso 7 medidas por quadro: plugin ligado, vida, vida baixa (até 2 máscaras),
+alma, alma para uma cura (33), na arena e a fração do chefe tirada desde a
+entrada na arena. A rede não recebe nada disso: só o juiz que diz quanto cada
+quadro foi melhor ou pior que o esperado. Cada treino calcula dois estimadores,
+só a tela e tela + estado, e usa o que errar menos. O log e o Supabase guardam
+quanto cada um explicou.
+
+**Medido nas lutas de 14/10** (as que estão no notebook, ~18 min de arena): só a
+tela explicava 19,2% da variação do retorno; com o estado, 17,8%. Com a regra de
+hoje (derrota no Salão = −8, marcada pela vida zerando), 11,2% e 11,8%. Só na
+arena da Gruz Mother, 0,7% e −0,1%. Ou seja, nesses dados o estado quase não
+ajuda, e o treino fica com o estimador de antes. Mas eles são de antes do dano no
+chefe (14/10 23:40) e da derrota contada no Salão (20/10 15:05), justamente os
+sinais que o estado deveria explicar. A resposta vem do log dos próximos treinos
+no PC do jogo.
+
+**O especialista.** A validação, que escolhe a melhor época e o ponto de partida,
+passa a usar só as suas lutas na arena, se houver pelo menos ~10 s delas na parte
+de validação; senão, todos os quadros, como antes. E ele não precisa mais imitar
+melhor que a base para virar candidato: fica a melhor época treinada, e quem
+decide são as 10 lutas de avaliação, revezadas com o especialista atual.
+
+**Testado.** 231 testes passando, 12 deles novos: o sorteio, o estado do jogo, o
+estimador escolhido, a validação e o especialista sem filtro. Num ensaio com as
+gravações do notebook, o treino do especialista da Gruz Mother rodou inteiro:
+validou com 172 quadros seus (de 3.027), partiu da #45, melhorou a validação de
+0,658 para 0,435 e virou candidato. Ainda não jogou: falta testar no PC do jogo.
+
 ---
 
 ## O que se aprendeu no caminho
@@ -507,20 +663,44 @@ luta, como deveria. A média alta vinha das muitas derrotas perto do fim.
 - **Dados limpos antes de cérebro maior.** A memória só entrou depois que o
   juiz ficou exato: com recompensas erradas, um cérebro melhor só aprenderia o
   erro mais rápido.
+- **Ela só aprende com o que varia.** Com o limiar fixo, ela repetia a mesma
+  escolha na mesma situação, e o treino não tinha como saber se outra daria
+  mais certo.
+- **O critério de escolha também ensina.** Validar o especialista pelas lutas
+  dela premiava quem repetia o próprio spam, e o filtro de imitação barrava,
+  antes da luta, quem lutava diferente.
+- **Medir antes de afirmar.** O estado do jogo parecia uma melhora óbvia para o
+  retorno esperado; nas lutas de 14/10 ele quase não ajudou. Por isso o treino
+  passou a escolher o estimador pelos dados, em vez de trocar no escuro.
+- **Um reflexo com informação de dentro do jogo ajuda a lutar, mas muda a
+  história.** Nas arenas, a mira e a parede usam a posição que vem do plugin:
+  vale dizer isso quando contar que ela joga só vendo a tela.
 
 ## Próximos passos
 
-1. **Exemplos seus por chefe:** algumas lutas inteiras contra o chefe atual do
+1. **Levar as mudanças de 06/12 ao PC do jogo e conferir.** No log de cada
+   treino, a linha "retorno esperado: só a tela explica X%, com o estado do jogo
+   Y%"; no do especialista, "validação só com as suas lutas"; no painel de
+   chefes, as vitórias por luta antes e depois de 06/12.
+2. **Exemplos seus por chefe:** algumas lutas inteiras contra o chefe atual do
    currículo (Ctrl+Alt+G), curando com pouca vida em vez de soltar magia. É o
-   que mais ensina; o painel avisa quando ela empaca.
-2. **Ver o primeiro especialista assumir:** depois de 10 lutas num chefe, o
-   painel treina o especialista dele; nas 10 seguintes ele é avaliado.
-3. **Conferir no jogo o currículo:** a troca de estátua (o plugin leva o
+   que mais ensina, e agora também é o que escolhe o especialista: sem lutas
+   suas na arena, a validação volta a ser com tudo. Na Gruz Mother eram ~3 min
+   (21/10).
+3. **Reativar o Supabase** (painel do Supabase, restaurar o projeto pausado).
+4. **Ajustar o sorteio se precisar:** `TEMPERATURA` (0,5) e `JANELA_S` (0,2 s)
+   em `mosca/cerebro.py`. Errática demais: abaixar; sem variar: subir; 0 desliga.
+5. **Atraso das teclas:** a média que suaviza a vontade atrasa a decisão em 3 a 7
+   quadros. Tirar essa média do que vai ao jogo (deixar só no desenho).
+6. **README e vídeo:** ajustar "ela joga só vendo a tela" (os reflexos de parede
+   e de mira usam o plugin) e dizer que o corpo 3D e a dopamina do painel são
+   ilustração (seção 15).
+7. **Conferir no jogo o currículo:** a troca de estátua (o plugin leva o
    Cavaleiro até ela) ainda não foi vista funcionando; o log do BepInEx diz
    quantas estátuas ele achou e a luta de cada volta.
-4. **Ver se a cura aparece:** a #72 é a primeira com o Foco a 6×; curas por
+8. **Ver se a cura aparece:** a #72 é a primeira com o Foco a 6×; curas por
    minuto e magia no vazio dizem se o rebalanceamento funcionou.
-5. **Proteger o torneio de salas sem nada** e julgar pelas métricas de luta
+9. **Proteger o torneio de salas sem nada** e julgar pelas métricas de luta
    (dano no chefe e derrotas por minuto), com as rodadas no mesmo chefe.
-6. **Bordas de espinho por esquiva:** uma queda depois de uma esquiva marca a
-   borda onde a esquiva começou, mais para dentro que a real.
+10. **Bordas de espinho por esquiva:** uma queda depois de uma esquiva marca a
+    borda onde a esquiva começou, mais para dentro que a real.
