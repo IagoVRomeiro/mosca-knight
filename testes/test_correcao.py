@@ -7,6 +7,7 @@ from unittest import mock
 import numpy as np
 
 import mosca.orquestrador as orquestrador
+from mosca.cerebro import DecisaoSorteada
 from mosca.config import ACOES
 from mosca.correcao import Correcao
 from mosca.orquestrador import Orquestrador
@@ -242,3 +243,20 @@ class TesteTeclasPeloPlugin(unittest.TestCase):
                                   PLUGIN_SURDO_S=Orquestrador.PLUGIN_SURDO_S)
         self.assertFalse(self.passo(o, True, 0.0))  # a versão anterior mandava true
         self.assertFalse(self.passo(o, None, 0.0))
+
+
+class TesteSorteioNaLuta(unittest.TestCase):
+    """As teclas só saem sorteadas numa arena de chefe, com a mosca jogando."""
+
+    def orquestrador(self, cena, joga=True):
+        return types.SimpleNamespace(_mosca_joga=joga, _estado_jogo={"cena": cena} if cena else None,
+                                     decisao=DecisaoSorteada(np.random.default_rng(0)))
+
+    def test_so_na_arena_com_ela_jogando(self):
+        acoes = {a: 0.0 for a in ACOES}
+        acoes["Atacar"] = 0.6
+        for cena, joga in (("GG_Workshop", True), ("Crossroads_01", True), ("GG_Gruz_Mother", False), (None, True)):
+            self.assertEqual(Orquestrador._sortear_na_luta(self.orquestrador(cena, joga), acoes), acoes)
+        o = self.orquestrador("GG_Gruz_Mother")
+        saidas = {Orquestrador._sortear_na_luta(o, acoes)["Atacar"] for _ in range(600)}
+        self.assertEqual(saidas, {0.0, 1.0})

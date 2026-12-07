@@ -60,11 +60,16 @@ class TesteGravacao(unittest.TestCase):
             (0.0, [], estado(cena="GG_Gruz_Mother", dano_chefe=1250)),
             (0.0, [], None),
         ])
+        coluna = treinar.ESTADO_JOGO.index
         e = treinar.estado_da_sessao(pasta, 6)
-        np.testing.assert_allclose(e[:5, 2], [0, 0.6, 0, 0, 0.25])
-        np.testing.assert_allclose(e[1, :2], [2, 33])
-        self.assertTrue(np.isnan(e[5]).all())
-        self.assertTrue(np.isnan(treinar.estado_da_sessao(pasta, 7)).all())  # não bate: sem estado
+        np.testing.assert_allclose(e[:5, coluna("chefe_tirado")], [0, 0.6, 0, 0, 0.25])
+        np.testing.assert_allclose(e[1, [coluna("vida"), coluna("vida_baixa"), coluna("alma_para_curar")]], [2, 1, 1])
+        np.testing.assert_allclose(e[1, coluna("alma")], 33 / treinar.ALMA_MAXIMA)
+        np.testing.assert_array_equal(e[:, coluna("com_plugin")], [1, 1, 1, 1, 1, 0])
+        self.assertFalse(e[5].any())  # quadro sem o plugin: tudo 0
+        mais = treinar.estado_da_sessao(pasta, 7)  # a gravação cresceu: o quadro a mais fica sem estado
+        np.testing.assert_array_equal(mais[:6], e)
+        self.assertFalse(mais[6].any())
 
     def test_peso_mudou_depois_de_gravar(self):
         pasta = Path(tempfile.mkdtemp())

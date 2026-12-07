@@ -14,8 +14,8 @@ As partidas da própria mosca (gravacoes_mosca/) ficaram de fora do treino em
 Imitação ponderada pela vantagem (AWR): cada quadro tem um retorno, a soma
 descontada das recompensas seguintes (dano, morte, parada, presa, acerto, geo,
 sala nova; um evento a ~3 s conta pela metade). Um estimador aprende o retorno
-esperado para cada tipo de tela; o peso do quadro é "foi melhor ou pior que o
-esperado ali". Assim, num trecho difícil a mosca ainda aprende o que fazer de
+esperado para cada tipo de tela e estado do jogo (vida, alma, chefe já ferido);
+o peso do quadro é "foi melhor ou pior que o esperado ali". Assim, num trecho difícil a mosca ainda aprende o que fazer de
 melhor ali, em vez de só "não estar ali". É o papel da dopamina: o sinal é a
 surpresa (recompensa acima ou abaixo do esperado), não a recompensa em si.
 
@@ -48,6 +48,7 @@ from mosca.config import (ACOES, ARQUIVO_DESAFIANTE, ARQUIVO_MODELO, IMITAR_A_MO
                           PASTA_GRAVACOES_MOSCA, QUADRO_MS, TOQUE_S)
 from mosca.conectoma import CAMADAS_CONECTOMA, RedeConectoma, carregar_conectoma
 from mosca.estimulos import DetectorLoop, DetectorPresa, ExploradorSalas, LeitorHUD
+from mosca.juiz import eh_arena
 from mosca.olho import (
     ATRASO_OLHO, FOVEA, GRADE_FOVEA, GRADE_OLHO, MEMORIA_S, OLHO, VERSAO_OLHO, VERSAO_RETRATO, entrada,
     espelhar, espelhar_memoria, memorias_da_sessao, retrato,
@@ -78,6 +79,7 @@ LOTE = 256
 TAXA = 1e-3
 VALIDACAO = 0.2  # o fim de cada sessão fica de fora do treino, para medir de verdade
 MINIMO_VALIDACAO = 1000  # quadros seus para validar só com eles (~1 min, ver validar_com_voce)
+MINIMO_VALIDACAO_SUA = 150  # no especialista, que tem pouca luta sua na arena (~10 s)
 MINIMO_QUADROS = 300
 PESO_MAXIMO = 3  # peso máximo das teclas raras (ver treinar)
 # Habilidades usadas em toques raros (~1% dos quadros): com o teto de 3x a rede
@@ -92,6 +94,13 @@ DESCONTO = 0.993  # por quadro: um evento a ~3 s (100 quadros) conta pela metade
 FORCA_VANTAGEM = 1.0  # peso = exp(FORCA x vantagem em desvios-padrão), limitado
 PESO_QUADRO = (0.25, 4.0)  # mínimo e máximo do peso de um quadro
 REGULARIZACAO_VALOR = 0.05  # do estimador de retorno (por quadro de treino)
+# O que o plugin sabia em cada quadro, para o estimador do retorno esperado (não
+# para a rede: ela continua vendo só a tela). Até 01/11 o estimador via só a
+# periferia do olho e não sabia se ela tinha 1 máscara ou 5, nem se o chefe
+# estava quase morto. Desde 06/12 o treino calcula os dois (só a tela, e a tela
+# mais o estado) e usa o que errar menos
+ESTADO_JOGO = ("com_plugin", "vida", "vida_baixa", "alma", "alma_para_curar", "na_arena", "chefe_tirado")
+ALMA_MAXIMA, ALMA_CURA = 99, 33  # alma cheia e a de uma cura (ou uma magia)
 SUBAMOSTRA = 2  # usa 1 a cada 2 quadros: vizinhos são quase iguais (menos decoreba)
 RUIDO = 0.1  # ruído nas entradas (já normalizadas) durante o treino
 PASTA_CACHE = PASTA / "cache_olho"
@@ -244,6 +253,47 @@ def cenas_da_sessao(pasta):
             nomes = [str(c) for c in parte["jogo_cenas"]]
             cenas += [nomes[i] if i >= 0 else "" for i in parte["jogo_cena"]]
     return np.array(cenas)
+
+
+def _do_tamanho(a, n, vazio):
+    """`a` cortado ou completado com `vazio` até `n` (a gravação pode ter crescido
+    entre carregar as telas e ler as colunas)."""
+    if len(a) >= n:
+        return a[:n]
+    return np.concatenate([a, np.full(n - len(a), vazio, dtype=a.dtype)])
+
+
+def estado_da_sessao(pasta, n):
+    """ESTADO_JOGO em cada um dos `n` quadros de uma gravação, pelo plugin (tudo 0
+    nos quadros sem ele). "chefe_tirado": a fração da vida do chefe tirada desde
+    que ela entrou na arena (o plugin manda um contador que só cresce, em
+    milésimos da vida de cada chefe). Lê só as colunas pequenas, não as telas."""
+    colunas = {c: [] for c in ("vida", "vida_azul", "alma", "dano_chefe")}
+    for arquivo in sorted(Path(pasta).glob("parte_*.npz")):
+        with np.load(arquivo) as parte:
+            k = len(parte["teclas"])
+            for c, partes in colunas.items():
+                chave = f"jogo_{c}"
+                partes.append(parte[chave].astype(np.float32) if chave in parte.files
+                              else np.full(k, np.nan, np.float32))
+    v = {c: _do_tamanho(np.concatenate(p) if p else np.zeros(0, np.float32), n, np.nan)
+         for c, p in colunas.items()}
+    cenas = _do_tamanho(cenas_da_sessao(pasta), n, "")
+    com_plugin = ~np.isnan(v["vida"])
+    vida = np.nan_to_num(v["vida"]) + np.nan_to_num(v["vida_azul"])
+    alma = np.nan_to_num(v["alma"])
+    na_arena = np.array([eh_arena(c) for c in cenas], bool)
+    tirado = np.zeros(n, np.float32)
+    inicios = np.r_[0, np.flatnonzero(cenas[1:] != cenas[:-1]) + 1, n]
+    for i, j in zip(inicios[:-1], inicios[1:]):
+        dano = v["dano_chefe"][i:j]
+        if not na_arena[i] or np.isnan(dano).all():
+            continue
+        antes = dano[np.flatnonzero(~np.isnan(dano))[0]]
+        tirado[i:j] = np.clip(np.nan_to_num(dano - antes) / 1000, 0, 1)
+    return np.column_stack([
+        com_plugin, vida, com_plugin & (vida <= 2), alma / ALMA_MAXIMA, alma >= ALMA_CURA, na_arena, tirado,
+    ]).astype(np.float32)
 
 
 def pastas_da_arena(cena):
@@ -537,34 +587,6 @@ def carregar_sessoes(pastas):
     return sessoes
 
 
-def estado_da_sessao(pasta, n):
-    """(n, 3): vida, alma e quanto do chefe já saiu nesta luta (0 a 1), pelo
-    plugin; NaN nos quadros sem ele. O estimador de retorno usa isto: o olho não
-    lê a vida nem quanto falta do chefe, e o retorno depende sobretudo disso."""
-    vida, alma, dano, cena = [], [], [], []
-    for arquivo in sorted(pasta.glob("parte_*.npz")):
-        with np.load(arquivo) as parte:
-            m = len(parte["teclas"])
-            nada = np.full(m, np.nan, np.float32)
-            vida.append(parte["jogo_vida"] if "jogo_vida" in parte.files else nada)
-            alma.append(parte["jogo_alma"] if "jogo_alma" in parte.files else nada)
-            dano.append(parte["jogo_dano_chefe"] if "jogo_dano_chefe" in parte.files else nada)
-            # o índice da sala é de cada parte: guarda o nome, para comparar entre partes
-            if "jogo_cena" in parte.files and len(parte["jogo_cenas"]):
-                nomes = np.append(parte["jogo_cenas"], "")
-                cena.append(nomes[parte["jogo_cena"]])
-            else:
-                cena.append(np.full(m, ""))
-    if not vida or sum(map(len, vida)) != n:  # a gravação cresceu no meio: sem estado
-        return np.full((n, 3), np.nan, np.float32)
-    vida, alma, dano, cena = (np.concatenate(v) for v in (vida, alma, dano, cena))
-    # dano_chefe soma a sessão inteira (em milésimos): conta a partir da entrada na sala
-    inicio_da_sala = np.r_[True, cena[1:] != cena[:-1]]
-    base = np.maximum.accumulate(np.where(inicio_da_sala, np.arange(n), 0))  # quadro de entrada na sala
-    progresso = np.clip((dano - np.nan_to_num(dano)[base]) / 1000, 0, 1)
-    return np.stack([vida, alma, progresso], axis=1).astype(np.float32)
-
-
 def peso_da_sessao(nome):
     if nome.startswith("mosca_"):
         return PESO_MOSCA
@@ -624,10 +646,11 @@ class Dados:
         )
         self.sessao = np.concatenate([np.full(len(s["retratos"]), i) for i, s in enumerate(sessoes)])
         self.da_mosca = np.concatenate([np.full(len(s["retratos"]), bool(s["da_mosca"])) for s in sessoes])
-        self.estado = np.concatenate(  # vida, alma, progresso na luta (ver estado_da_sessao)
-            [s["estado"] if "estado" in s else np.full((len(s["retratos"]), 3), np.nan, np.float32)
-             for s in sessoes]
-        )
+        # estado do jogo (ESTADO_JOGO): só o estimador do retorno esperado usa
+        self.estado = np.concatenate([
+            s["estado"] if "estado" in s else np.zeros((len(s["retratos"]), len(ESTADO_JOGO)), np.float32)
+            for s in sessoes
+        ])
         passado, treino, valid, inicio = [], [], [], 0
         for s in sessoes:
             n = len(s["retratos"])
@@ -643,6 +666,7 @@ class Dados:
         self.treino, self.valid = np.concatenate(treino), np.concatenate(valid)
         self.pesos = np.ones(len(self.retratos), np.float32)
         self.media = self.desvio = None
+        self.estimador = None  # o estimador do retorno esperado que o treino usou (pesar_pela_vantagem)
 
     def entrada(self, idx, espelho=None):
         """`espelho`: quais quadros do lote vão espelhados (no treino)."""
@@ -667,54 +691,68 @@ class Dados:
         self.media = media.astype(np.float32)
 
 
-def atributos_do_valor(dados, idx):
-    """O que o estimador de retorno vê: a periferia do olho e o estado do jogo
-    (vida, uma coluna por máscara; alma; quanto do chefe já saiu), mais 1."""
+def valores_esperados(dados, idx, lote=4096):
+    """Retorno esperado de cada quadro de `idx` por dois estimadores lineares
+    (ridge): "so_tela", sobre a periferia do olho (o único até 01/11), e
+    "com_estado", que soma o estado do jogo (ESTADO_JOGO, padronizado). Os dois
+    saem das mesmas contas: o só com a tela é um pedaço do outro. Em duas
+    metades: cada metade é estimada pelo estimador treinado na outra, para ele
+    não decorar a resposta."""
     n_x = 2 * GRADE_OLHO[0] * GRADE_OLHO[1]  # periferia: brilho + movimento
-    vida, alma, progresso = dados.estado[idx].T
-    com_plugin = ~np.isnan(vida)
-    mascaras = (np.clip(np.nan_to_num(vida, nan=-1), -1, 9)[:, None] == np.arange(10)).astype(np.float32)
-    progresso = np.nan_to_num(progresso)
-    return np.hstack([
-        dados.entrada(idx)[:, :n_x], mascaras,
-        np.stack([np.nan_to_num(alma) / 99, progresso, progresso**2, com_plugin, np.ones(len(idx))], axis=1),
-    ]).astype(np.float32)
+    n_e = dados.estado.shape[1]
+    media_e = dados.estado[idx].mean(axis=0)
+    desvio_e = dados.estado[idx].std(axis=0) + 1e-3  # coluna constante (sem plugin): fica 0
 
+    def caracteristicas(parte):
+        estado = (dados.estado[parte] - media_e) / desvio_e
+        return np.hstack([dados.entrada(parte)[:, :n_x], estado, np.ones((len(parte), 1), np.float32)])
 
-def valor_esperado(dados, idx, lote=4096):
-    """Retorno esperado de cada quadro de `idx`, por um estimador linear (ridge)
-    sobre atributos_do_valor, em duas metades: cada metade é estimada pelo
-    estimador treinado na outra, para ele não decorar a resposta."""
+    n = n_x + n_e
+    colunas = {"so_tela": np.r_[0:n_x, n], "com_estado": np.arange(n + 1)}  # a última é a constante
     bloco = (idx // 900) % 2  # blocos de ~30 s alternados entre as duas metades
-    valor = np.zeros(len(idx), np.float32)
+    valores = {k: np.zeros(len(idx), np.float32) for k in colunas}
     for metade in (0, 1):
         ajuste, aplica = idx[bloco == metade], idx[bloco != metade]
         if not len(ajuste) or not len(aplica):
             continue
-        xtx = xty = 0.0
+        xtx = np.zeros((n + 1, n + 1))
+        xty = np.zeros(n + 1)
         for i in range(0, len(ajuste), lote):
             parte = ajuste[i : i + lote]
-            x = atributos_do_valor(dados, parte).astype(np.float64)
-            xtx = xtx + x.T @ x
-            xty = xty + x.T @ dados.retorno[parte]
-        n_x = len(xty) - 1  # tudo menos a constante é regularizado
-        xtx[np.arange(n_x), np.arange(n_x)] += REGULARIZACAO_VALOR * len(ajuste)
-        beta = np.linalg.solve(xtx, xty)
+            x = caracteristicas(parte).astype(np.float64)
+            xtx += x.T @ x
+            xty += x.T @ dados.retorno[parte]
+        xtx[np.arange(n), np.arange(n)] += REGULARIZACAO_VALOR * len(ajuste)
+        betas = {k: np.linalg.solve(xtx[np.ix_(c, c)], xty[c]) for k, c in colunas.items()}
         for i in range(0, len(aplica), lote):
             parte = aplica[i : i + lote]
-            valor[np.searchsorted(idx, parte)] = atributos_do_valor(dados, parte) @ beta
-    return valor
+            x = caracteristicas(parte)
+            for k, c in colunas.items():
+                valores[k][np.searchsorted(idx, parte)] = x[:, c] @ betas[k]
+    return valores
 
 
-def validar_com_voce(dados):
-    """A validação mede o quanto ela imita você: os fins das partidas dela vão
+def valor_esperado(dados, idx, lote=4096, com_estado=True):
+    """Um dos dois estimadores de `valores_esperados`."""
+    return valores_esperados(dados, idx, lote)["com_estado" if com_estado else "so_tela"]
+
+
+def validar_com_voce(dados, minimo=MINIMO_VALIDACAO):
+    """A validação mede o quanto ela imita VOCÊ: os fins das partidas dela vão
     para o treino (antes também eram validação, e imitar o próprio erro contava
-    como aprender). Com pouco seu (um especialista novo), fica como estava."""
+    como aprender; no especialista, ganhava quem repetia melhor o próprio spam).
+    Com menos de `minimo` quadros seus na validação, fica como estava.
+    Devolve se a validação ficou só com os seus quadros."""
     seus = ~dados.da_mosca[dados.valid]
-    if seus.sum() < MINIMO_VALIDACAO:
-        return
+    if seus.all():  # sem partidas dela no treino (config.IMITAR_A_MOSCA): já é só sua
+        return True
+    if seus.sum() < minimo:
+        print(f"  validação com tudo: só {int(seus.sum())} quadros seus (mínimo {minimo})")
+        return False
+    print(f"  validação só com os seus quadros: {int(seus.sum()):,} de {len(seus):,}".replace(",", "."))
     dados.treino = np.sort(np.concatenate([dados.treino, dados.valid[~seus]]))
     dados.valid = dados.valid[seus]
+    return True
 
 
 def pesar_pela_vantagem(dados):
@@ -723,7 +761,18 @@ def pesar_pela_vantagem(dados):
     Das partidas dela só fica o que deu melhor que o esperado: o resto ensinava
     a repetir o próprio erro (63% dos quadros dela, peso mínimo 0,25 até 01/11)."""
     idx = np.sort(dados.treino)
-    vantagem = dados.retorno[idx] - valor_esperado(dados, idx)
+    # Fica o estimador que erra menos nestes dados (empate: o só com a tela, o
+    # de antes). Medido nas lutas de 14/10, o estado do jogo quase não ajudava,
+    # mas elas não tinham o dano no chefe nem a derrota no Salão contada
+    retorno = dados.retorno[idx]
+    valores = valores_esperados(dados, idx)
+    variancia = max(float(np.var(retorno)), 1e-12)
+    explica = {k: 1 - float(np.var(retorno - v)) / variancia for k, v in valores.items()}
+    usado = max(explica, key=explica.get)
+    dados.estimador = {"usado": usado, **{f"explica_{k}": round(e, 4) for k, e in explica.items()}}
+    print(f"retorno esperado: só a tela explica {explica['so_tela']:.1%}, com o estado do jogo "
+          f"{explica['com_estado']:.1%} · usando {'o com o estado' if usado == 'com_estado' else 'só a tela'}")
+    vantagem = retorno - valores[usado]
     vantagem /= vantagem.std() + 1e-6
     pesos = np.clip(np.exp(FORCA_VANTAGEM * vantagem), *PESO_QUADRO)
     pesos[dados.da_mosca[idx] & (vantagem < 0)] = 0.0
@@ -939,12 +988,14 @@ def pesos_positivos(dados):
     return np.clip((1 - frac) / np.maximum(frac, 1e-3), 1, teto).astype(np.float32)
 
 
-def treinar(dados, arquitetura="mlp", base=None):
+def treinar(dados, arquitetura="mlp", base=None, exigir_melhora=True):
     """Cada quadro de treino pesa pela recompensa futura (dados.pesos). A
     validação não usa peso: mede o quanto ela imita você, para comparar treinos.
     Com `base` (pesos de uma versão já treinada), parte dela.
     Devolve a rede da melhor época (pela validação), a perda dela e se aprendeu
-    algo (sempre True do zero; partindo da base, só se melhorou MELHORA_MINIMA)."""
+    algo (sempre True do zero; partindo da base, só se melhorou MELHORA_MINIMA).
+    `exigir_melhora=False` (especialistas): fica a melhor época treinada mesmo que
+    imite pior que a base, e sempre "aprendeu": quem decide são as lutas."""
     rng = np.random.default_rng(0)
     n_ent, n_sai = dados.entrada(dados.treino[:1]).shape[1], dados.teclas.shape[1]
     rede = criar_rede(arquitetura, n_ent, n_sai, rng)
@@ -961,7 +1012,8 @@ def treinar(dados, arquitetura="mlp", base=None):
     if partiu:
         partida = perda(rede, dados, dados.valid, peso_pos)
         print(f"  ponto de partida: validação {partida:.4f}")
-        melhor, melhor_p, melhor_epoca = partida, {k: a.copy() for k, a in p.items()}, -1
+        if exigir_melhora:
+            melhor, melhor_p, melhor_epoca = partida, {k: a.copy() for k, a in p.items()}, -1
     for epoca in range(epocas):
         ordem = rng.permutation(dados.treino)
         for i in range(0, len(ordem), LOTE):
@@ -992,7 +1044,7 @@ def treinar(dados, arquitetura="mlp", base=None):
             print(f"  parando: {PACIENCIA} épocas sem melhorar (fica a época {melhor_epoca + 1})")
             break
     rede.p.update(melhor_p)
-    aprendeu = not partiu or melhor < partida - MELHORA_MINIMA
+    aprendeu = not partiu or not exigir_melhora or melhor < partida - MELHORA_MINIMA
     return rede, melhor, aprendeu
 
 
@@ -1069,7 +1121,8 @@ def main():
             de_quem = "" if IMITAR_A_MOSCA else " sua"
             print(f"Pouca luta{de_quem} em {especialista} (mínimo {MINIMO_QUADROS_ESPECIALISTA} quadros).")
             return
-    validar_com_voce(dados)
+    # o especialista tem pouca luta sua na arena: aceita validar com menos quadros
+    validacao_so_suas = validar_com_voce(dados, MINIMO_VALIDACAO_SUA if especialista else MINIMO_VALIDACAO)
     dados.normalizar()
     pesar_pela_vantagem(dados)
     for i, nome in enumerate(nomes_sessoes):
@@ -1094,7 +1147,11 @@ def main():
         base, base_id = escolher_partida(dados, arquitetura, candidatos)
     if base is not None:
         print(f"partindo da versão #{base_id} (o que ela sabe não se perde)")
-    rede, perda_validacao, aprendeu = treinar(dados, arquitetura, base)
+    # Especialista: sem exigir que imite melhor que a base. Ele já é julgado pelas
+    # lutas (reveza com quem joga hoje, pela régua de pontos por luta: mosca/regua.py),
+    # e o filtro barrava antes da luta um cérebro que luta melhor mas faz diferente
+    # do que estava gravado
+    rede, perda_validacao, aprendeu = treinar(dados, arquitetura, base, exigir_melhora=not especialista)
     if not aprendeu:
         # Partindo dela, o passo pequeno às vezes empaca onde ela está: do zero
         # chega mais longe (01/11: 0,4105 do zero x 0,4213 da #130, nos seus quadros)
@@ -1144,6 +1201,8 @@ def main():
             "grade_fovea": list(GRADE_FOVEA), "atraso_olho": ATRASO_OLHO, "memoria_s": list(MEMORIA_S),
             "aprendizado": "imitação ponderada pela vantagem (AWR)",
             "desconto": DESCONTO, "forca_vantagem": FORCA_VANTAGEM,
+            "estimador_valor": dados.estimador,
+            "exigiu_melhora": not especialista, "validacao_so_suas": validacao_so_suas,
             "peso_quadro": list(PESO_QUADRO), "subamostra": SUBAMOSTRA, "ruido": RUIDO,
             "git_commit": commit_do_codigo(),
             "papel": "desafiante", "quadros_mosca": quadros_mosca, "peso_mosca": PESO_MOSCA,
@@ -1169,7 +1228,7 @@ def main():
     os.replace(temporario, saida)
     if especialista:
         print(f"especialista salvo em {saida.relative_to(PASTA)} ({time.time() - inicio:.0f} s): "
-              "ele joga as próximas lutas da arena e assume se vencer pelo menos tanto quanto antes.")
+              "ele reveza as próximas lutas da arena com quem joga hoje e assume se fizer mais pontos por luta.")
         return
     print(f"modelo salvo em {ARQUIVO_SAIDA.name} ({time.time() - inicio:.0f} s).")
     apagadas = limpar_partidas_antigas_da_mosca()

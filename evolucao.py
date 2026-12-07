@@ -356,8 +356,8 @@ class PainelEvolucao(QtWidgets.QWidget):
                 placar = [f"{t.get('por_minuto', 0):+.2f}/min", f"{t.get('por_minuto_campea', 0):+.2f}/min"]
             linhas.append([
                 f"#{tid}", f"#{t.get('contra_treino')}",
-                {"venceu": "🏆 venceu", "interrompida": "interrompida", "substituida": "substituída"}.get(
-                    t.get("resultado"), "perdeu"),
+                {"venceu": "🏆 venceu", "interrompida": "interrompida", "substituida": "substituída",
+                 "descartada": "descartada"}.get(t.get("resultado"), "perdeu"),
                 *placar, "—" if pct is None else f"{pct:+.0f}%",
             ])
         self._preencher(self.tabela, linhas,

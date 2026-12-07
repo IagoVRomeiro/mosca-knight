@@ -11,7 +11,7 @@ import collections
 import numpy as np
 
 from .conectoma import carregar_conectoma
-from .config import ACOES, DURACAO_PULSO_S, PASTA, QUADRO_MS
+from .config import ACOES, DURACAO_PULSO_S, OPOSTAS, PASTA, QUADRO_MS
 from .olho import ATRASO_OLHO, GRADE_OLHO, _N_PERIFERIA, entrada, lembrar, reduzir, retrato
 
 
@@ -51,6 +51,56 @@ class FormaReal:
             densidade, (x0, x1), (y0, y1) = f["densidade"], f["x"], f["y"]
         # no FlyWire y cresce para baixo: inverte as linhas para o dorsal ficar em cima
         return densidade[:, ::-1], ((x0 - cx) * escala, -(y1 - cy) * escala, (x1 - x0) * escala, (y1 - y0) * escala)
+
+
+class DecisaoSorteada:
+    """Nas lutas, cada tecla sai sorteada pela vontade do cérebro, em vez de só
+    acima de 50%: com 70% de vontade ela aperta quase sempre, mas não sempre.
+
+    Com o limiar fixo (até 06/12) ela fazia sempre a mesma coisa na mesma
+    situação. Aí as lutas dela não mostravam ao treino se outra escolha teria
+    dado mais certo: a vantagem só compara o que variou.
+
+    - TEMPERATURA: 0 é o limiar fixo, sem sorteio; 1 sorteia com a probabilidade
+      da rede. No meio, o sorteio fica nas decisões em dúvida: uma tecla com 95%
+      ou 5% de vontade quase nunca muda.
+    - Cada sorteio vale por JANELA_S. Sortear a cada quadro faria a tecla piscar.
+    - Se os dois de um par oposto (Esquerda/Direita, Foco/Magia...) saírem juntos,
+      fica o de mais vontade.
+    As gravações guardam a tecla que foi ao jogo, então o treino vê o que ela
+    fez de fato.
+    """
+
+    TEMPERATURA = 0.5
+    JANELA_S = 0.2
+
+    def __init__(self, rng=None, dt=QUADRO_MS / 1000):
+        self.rng = np.random.default_rng() if rng is None else rng
+        self._quadros_por_sorteio = max(1, round(self.JANELA_S / dt))
+        self._quadro = 0
+        self._sorteados = {}
+
+    def reiniciar(self):
+        """Fora da luta: o próximo quadro de luta sorteia de novo."""
+        self._quadro = 0
+
+    def decidir(self, acoes):
+        """{ação: vontade 0..1} -> {ação: 1.0 apertada ou 0.0 solta}."""
+        if self.TEMPERATURA <= 0:
+            return acoes
+        if self._quadro % self._quadros_por_sorteio == 0:
+            self._sorteados = {a: self.rng.random() for a in acoes}
+        self._quadro += 1
+        decididas = {}
+        for acao, vontade in acoes.items():
+            p = min(max(vontade, 1e-4), 1 - 1e-4)
+            z = np.log(p / (1 - p)) / self.TEMPERATURA
+            q = 1 / (1 + np.exp(-min(max(z, -30.0), 30.0)))
+            decididas[acao] = 1.0 if q > self._sorteados.get(acao, 1.0) else 0.0
+        for a, b in OPOSTAS:
+            if decididas.get(a) and decididas.get(b):
+                decididas[a if acoes[a] < acoes[b] else b] = 0.0
+        return decididas
 
 
 class CerebroDemo:
