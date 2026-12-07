@@ -5,7 +5,7 @@ o NeuroMechFly (FlyGym), o cérebro pode ser a fiação real do conectoma FlyWir
 e ela joga só vendo a tela e apertando teclas.
 
 Quase tudo aconteceu em dois dias, 13 e 14/10/2026, e continuou em 16, 18, 19,
-20, 21, 22, 24, 25 e 28/10 e em 15/11, com uma revisão em 06/12: 120 commits,
+20, 21, 22, 24, 25 e 28/10 e em 15/11, com uma revisão em 06/12: 121 commits,
 138 treinos e 3.054 partidas da mosca (~38 h de jogo) registradas no Supabase.
 
 Os horários vêm dos commits do git (a partir de 13/10 18:27) e dos treinos
@@ -14,7 +14,7 @@ registrados no Supabase. O que veio antes do primeiro commit está marcado como
 números por chefe mais recentes aqui são de 21/10 (os do PC do jogo não foram
 lidos), e de 22/10 a 15/11 só há o que o Supabase guarda (seção 17).
 
-## Onde estamos (06/12, 21:45)
+## Onde estamos (06/12, 21:55)
 
 - **Novidades de 06/12 (seção 16), ainda não testadas no jogo:**
   - nas arenas, as teclas saem **sorteadas pela vontade do cérebro**, em vez do
@@ -32,9 +32,11 @@ lidos), e de 22/10 a 15/11 só há o que o Supabase guarda (seção 17).
   a #123 por −2,1 × −2,6 por minuto (+21%), provavelmente fora das lutas (seção
   17). Antes dela, #109, #113 (conectoma) e #123.
 - **Treino de 06/12 no notebook:** a #138, só com as gravações até 14/10 (as que
-  estão no notebook e na release do GitHub), partindo da #47. Está no Supabase
-  como a desafiante mais recente: o `notebook.py trazer` a levaria para disputar
-  com a #130 (seção 17).
+  estão no notebook e na release do GitHub), partindo da #47. Foi marcada como
+  **descartada** no Supabase, para não disputar com a #130 (seção 17).
+- **`notebook.py trazer` consertado (06/12 21:55):** de 21/10 a 06/12, ele não
+  achava nenhum treino geral novo e sempre respondia "Nada novo". Agora pega a
+  #137 (15/11), a mais recente que nunca disputou (seção 17).
 - **Currículo de chefes:** um chefe de cada vez. Desde 21/10 22:03, ela domina um
   chefe com **10 vitórias dela, sem a sua ajuda, no Sintonizado**, e o cérebro que
   venceu fica guardado. Desde 14:54, ela não pula o chefe nem revisa os já
@@ -142,6 +144,7 @@ Cada solução que foi trocada por outra melhor, com o período em que esteve em
 | Retorno esperado (base da vantagem) | Estimador linear só com a periferia do olho | 13/10 21:45 → 06/12 | Dois estimadores, só a tela e tela + estado do jogo; cada treino usa o que errar menos |
 | Validação do especialista | Todos os quadros da arena (a maioria dela) | 21/10 01:30 → 06/12 | Só as suas lutas na arena (com pelo menos ~10 s delas) |
 | Filtro "aprendeu algo" no especialista | Precisava imitar melhor que a base | 21/10 01:30 → 06/12 | Sem filtro: sempre vira candidato, e as 10 lutas decidem |
+| Achar a desafiante do notebook (`notebook.py trazer`) | Filtro `config->especialista=is.null`, que barrava todo treino novo | 21/10 01:30 → 06/12 21:55 | `config->>especialista=is.null` (o campo vazio conta como nulo) |
 
 ---
 
@@ -304,7 +307,7 @@ especialistas estão na seção 17):
 | #135 | 28/10 14:06 | conectoma | perdeu para a #130 | −8,8 × −7,7 |
 | #136 | 28/10 14:47 | mlp | interrompida | −9,8 × −9,2 |
 | #137 | 15/11 09:56 | mlp | sem disputa (sem versão de partida registrada; código com mudanças não commitadas) | — |
-| #138 | 06/12 21:29 | mlp | sem disputa (no notebook, só com dados até 14/10) | — |
+| #138 | 06/12 21:29 | mlp | descartada (no notebook, só com dados até 14/10) | — |
 
 ## 4. Ajustes de comportamento (13/10 23:28 → 14/10 01:12)
 
@@ -655,7 +658,7 @@ gravações do notebook, o treino do especialista da Gruz Mother rodou inteiro:
 validou com 172 quadros seus (de 3.027), partiu da #45, melhorou a validação de
 0,658 para 0,435 e virou candidato. Ainda não jogou: falta testar no PC do jogo.
 
-## 17. O treino no notebook e o que o Supabase guardava (06/12, 21:29 → 21:45)
+## 17. O treino no notebook e o que o Supabase guardava (06/12, 21:29 → 21:55)
 
 **O treino #138.** Rodado no notebook com o código novo (commit `ab9d4d0`) e o que
 havia ali: 175 sessões, todas até 14/10. A release "dados-treino" do GitHub para
@@ -668,10 +671,20 @@ nessa data; o resto está no PC do jogo.
   pior na validação (~0,51) que a #47 (0,348). A validação usa as gravações de
   14/10, e elas, treinadas em muito mais luta, já não imitam tão bem aquele jogo.
   Partiu da #47 e chegou a 0,344 na 1ª época (227.757 quadros de treino, 223 s).
-- **Ficou registrada no Supabase.** O `notebook.py trazer` leva a desafiante mais
-  recente sem disputa, que agora é a #138. Ela deve perder para a #130, que
-  treinou com muito mais luta, e o torneio protege a campeã; mas é tempo de
-  disputa gasto.
+- **Descartada (21:55).** Ela ficou registrada no Supabase como a desafiante mais
+  recente, mas treinou só com dados de outubro e devia perder para a #130, que
+  treinou com muito mais luta. Para não gastar tempo de disputa, o torneio dela
+  foi marcado como "descartada" (o painel de evolução mostra assim), e a cópia
+  do notebook voltou a ser a #47.
+
+**O `trazer` não achava nada desde 21/10.** Ao conferir que a #138 estava fora, a
+consulta do `notebook.py trazer` devolveu a #47, de 16/10. Desde 21/10 01:30, todo
+treino guarda `"especialista": null` quando não é de uma arena, e o filtro
+`config->especialista=is.null` não trata esse null do JSON como nulo. Resultado:
+nenhum treino geral depois de 21/10 passava, e o `trazer` sempre respondia "Nada
+novo". Com `->>`, que lê o campo como texto, ele passa a achar a #137 (15/11, 368
+sessões, treinada sem as partidas dela), a mais recente que nunca disputou. Se
+ela ainda não estiver no PC do jogo, o próximo `trazer` a leva.
 
 **O que o Supabase guardava de 22/10 a 15/11.** O diário parou em 21/10 e o git em
 24/10. Por dia, as partidas dela:
@@ -754,6 +767,9 @@ disputas seguintes (#135 e #136), a −8 a −10 por minuto, já foram em luta.
 - **Um reflexo com informação de dentro do jogo ajuda a lutar, mas muda a
   história.** Nas arenas, a mira e a parede usam a posição que vem do plugin:
   vale dizer isso quando contar que ela joga só vendo a tela.
+- **Um filtro que nunca acha nada não dá erro.** Por mais de um mês o `trazer`
+  respondeu "Nada novo" com toda a calma, porque a consulta não deixava passar
+  nenhum treino.
 
 ## Próximos passos
 
@@ -761,9 +777,10 @@ disputas seguintes (#135 e #136), a −8 a −10 por minuto, já foram em luta.
    treino, a linha "retorno esperado: só a tela explica X%, com o estado do jogo
    Y%"; no do especialista, "validação só com as suas lutas"; no painel de
    chefes, as vitórias por luta antes e depois de 06/12.
-2. **Decidir sobre a #138:** treinada no notebook só com dados até 14/10, é a
-   desafiante mais recente no Supabase, e o `notebook.py trazer` a levaria para
-   disputar com a #130. Para pular, marcar o torneio dela no Supabase.
+2. **A #137 no PC do jogo:** com o `trazer` consertado, ele leva a #137 (15/11,
+   treinada sem as partidas dela) para disputar com a #130, se ela ainda não
+   estiver lá. Se ela não deve disputar, marcar o torneio dela no Supabase, como
+   foi feito com a #138.
 3. **Exemplos seus por chefe:** algumas lutas inteiras contra o chefe atual do
    currículo (Ctrl+Alt+G), curando com pouca vida em vez de soltar magia. É o
    que mais ensina, e agora também é o que escolhe o especialista: sem lutas
