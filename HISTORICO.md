@@ -5,16 +5,16 @@ o NeuroMechFly (FlyGym), o cérebro pode ser a fiação real do conectoma FlyWir
 e ela joga só vendo a tela e apertando teclas.
 
 Quase tudo aconteceu em dois dias, 13 e 14/10/2026, e continuou em 16, 18, 19,
-20, 21 e 24/10, com uma revisão em 06/12: 115 commits até 24/10, pelo menos 104
-treinos (o #104 é citado em 21/10 21:38) e, até 21/10 03:20, 1.225 partidas da
-mosca (~23,9 h de jogo) registradas no Supabase.
+20, 21, 22, 24, 25 e 28/10 e em 15/11, com uma revisão em 06/12: 120 commits,
+138 treinos e 3.054 partidas da mosca (~38 h de jogo) registradas no Supabase.
 
 Os horários vêm dos commits do git (a partir de 13/10 18:27) e dos treinos
 registrados no Supabase. O que veio antes do primeiro commit está marcado como
-**"antes das 18:27"**. A revisão de 06/12 foi feita no notebook, sem o jogo:
-os números de luta mais recentes aqui são de 21/10.
+**"antes das 18:27"**. A revisão de 06/12 foi feita no notebook, sem o jogo: os
+números por chefe mais recentes aqui são de 21/10 (os do PC do jogo não foram
+lidos), e de 22/10 a 15/11 só há o que o Supabase guarda (seção 17).
 
-## Onde estamos (06/12, 21:15)
+## Onde estamos (06/12, 21:45)
 
 - **Novidades de 06/12 (seção 16), ainda não testadas no jogo:**
   - nas arenas, as teclas saem **sorteadas pela vontade do cérebro**, em vez do
@@ -28,9 +28,13 @@ os números de luta mais recentes aqui são de 21/10.
   retropropagação, em lotes entre as sessões.
 - **Melhor resultado contra chefe:** o especialista da Gruz Mother (#80) chegou a
   vencer 7 de 10 lutas (21/10). Soul Warrior: 2 de 10 (#77).
-- **Campeã geral:** a última registrada neste diário é a #68 (rede inventada, com
-  memória), desde 20/10 ~16:20. As disputas depois de 21/10 03:04 estão no
-  Supabase e no PC do jogo e não entraram aqui.
+- **Campeã geral:** #130 (rede inventada, com memória), treinada em 28/10: venceu
+  a #123 por −2,1 × −2,6 por minuto (+21%), provavelmente fora das lutas (seção
+  17). Antes dela, #109, #113 (conectoma) e #123.
+- **Treino de 06/12 no notebook:** a #138, só com as gravações até 14/10 (as que
+  estão no notebook e na release do GitHub), partindo da #47. Está no Supabase
+  como a desafiante mais recente: o `notebook.py trazer` a levaria para disputar
+  com a #130 (seção 17).
 - **Currículo de chefes:** um chefe de cada vez. Desde 21/10 22:03, ela domina um
   chefe com **10 vitórias dela, sem a sua ajuda, no Sintonizado**, e o cérebro que
   venceu fica guardado. Desde 14:54, ela não pula o chefe nem revisa os já
@@ -42,9 +46,8 @@ os números de luta mais recentes aqui são de 21/10.
   (21/10 23:00) e, com o reflexo de mira (23:29), não golpeia nem solta magia sem
   o inimigo onde pegam: com ele atrás, ela vira. Estes dois usam a posição do
   Cavaleiro e do inimigo, que vem do plugin, não da tela (seção 15).
-- **Registro:** em 06/12 o Supabase respondeu erro 526, provavelmente o projeto
-  pausado por inatividade (no plano grátis, depois de ~1 semana sem uso). Dá para
-  restaurar no painel do Supabase; até lá, treinos e partidas não são registrados.
+- **Registro:** em 06/12, por volta das 20:40, o Supabase respondeu erro 526; às
+  21:29 já respondia de novo (a #138 foi registrada).
 - **Panteões:** desde 21/10 03:10 recomeçam sozinhos depois de cada tentativa, e o
   painel avisa quando todos os chefes de um panteão estiverem dominados.
 - **Onde ela treina:** nas estátuas do **Salão dos Deuses**, no automático:
@@ -279,8 +282,29 @@ vieram duas campeãs mlp com memória (#29 e #35), de novo o cérebro real (#40 
 Entre as vitórias, muitos **empates**: por isso, às 18:22, o torneio passou a dar
 mais tempo a quem está na frente e o treino passou a aproveitar quem empatou.
 
-Depois da #78, as disputas e os treinos (até pelo menos o #104, em 21/10) ficaram
-no Supabase e no PC do jogo e não entraram nesta tabela.
+**Depois da #78** (do Supabase, lido em 06/12; só as versões gerais, os
+especialistas estão na seção 17):
+
+| Versão | Treinada em | Cérebro | Resultado | Recompensa/min (desafiante × campeã) |
+|---|---|---|---|---|
+| #81, #82 | 21/10 03:57–04:00 | mlp | interrompida e substituída | — |
+| #83 | 21/10 04:09 | conectoma | perdeu para a #68 | −34,7 × −31,6 |
+| #91 | 21/10 05:34 | mlp | perdeu (empate até o fim) | −27,1 × −27,4 |
+| #100 a #102 | 21/10 07:11–08:08 | mlp e conectoma | perderam para a #68 | — |
+| #103 | 21/10 14:42 | mlp | interrompida | — |
+| #105 | 21/10 14:56 | conectoma | perdeu | −19,6 × −7,4 |
+| **#109** | 21/10 16:45 | **mlp** | **🏆 venceu a #68** | −5,4 × −10,3 (**+47%**) |
+| #112 | 21/10 21:38 | mlp | interrompida | — |
+| **#113** | 21/10 21:58 | **conectoma** | **🏆 venceu a #109** (o cérebro real volta, depois da #46) | −3,2 × −13,7 (**+77%**) |
+| #119 | 22/10 00:02 | conectoma | interrompida | −47,5 × −28,6 |
+| #122 | 22/10 16:11 | conectoma | substituída | — |
+| **#123** | 22/10 16:14 | **mlp** | **🏆 venceu a #113** | −3,8 × −6,2 (**+39%**) |
+| #128 | 28/10 11:37 | mlp | interrompida | −4,1 × −2,5 |
+| **#130** | 28/10 12:15 | **mlp** | **🏆 venceu a #123** (provavelmente fora das lutas, seção 17) | −2,1 × −2,6 (**+21%**) |
+| #135 | 28/10 14:06 | conectoma | perdeu para a #130 | −8,8 × −7,7 |
+| #136 | 28/10 14:47 | mlp | interrompida | −9,8 × −9,2 |
+| #137 | 15/11 09:56 | mlp | sem disputa (sem versão de partida registrada; código com mudanças não commitadas) | — |
+| #138 | 06/12 21:29 | mlp | sem disputa (no notebook, só com dados até 14/10) | — |
 
 ## 4. Ajustes de comportamento (13/10 23:28 → 14/10 01:12)
 
@@ -631,6 +655,61 @@ gravações do notebook, o treino do especialista da Gruz Mother rodou inteiro:
 validou com 172 quadros seus (de 3.027), partiu da #45, melhorou a validação de
 0,658 para 0,435 e virou candidato. Ainda não jogou: falta testar no PC do jogo.
 
+## 17. O treino no notebook e o que o Supabase guardava (06/12, 21:29 → 21:45)
+
+**O treino #138.** Rodado no notebook com o código novo (commit `ab9d4d0`) e o que
+havia ali: 175 sessões, todas até 14/10. A release "dados-treino" do GitHub para
+nessa data; o resto está no PC do jogo.
+
+- **Retorno esperado:** só a tela explicou 15,2% da variação; com o estado do
+  jogo, 17,3%. Com todos os dados de 14/10, inclusive fora das arenas, foi a
+  primeira vez que o treino escolheu o estimador com o estado.
+- **Ponto de partida:** as versões recentes do Supabase (#130, #136 e #137) foram
+  pior na validação (~0,51) que a #47 (0,348). A validação usa as gravações de
+  14/10, e elas, treinadas em muito mais luta, já não imitam tão bem aquele jogo.
+  Partiu da #47 e chegou a 0,344 na 1ª época (227.757 quadros de treino, 223 s).
+- **Ficou registrada no Supabase.** O `notebook.py trazer` leva a desafiante mais
+  recente sem disputa, que agora é a #138. Ela deve perder para a #130, que
+  treinou com muito mais luta, e o torneio protege a campeã; mas é tempo de
+  disputa gasto.
+
+**O que o Supabase guardava de 22/10 a 15/11.** O diário parou em 21/10 e o git em
+24/10. Por dia, as partidas dela:
+
+| Dia | Min de jogo | Mortes/min | Danos/min | Acertos/min | Curas/min |
+|---|---|---|---|---|---|
+| 20/10 | 557 | 0,16 | 1,9 | 2,6 | 0,01 |
+| 21/10 | 618 | 1,01 | 9,8 | 9,8 | 0,07 |
+| 22/10 | 166 | 1,08 | 10,9 | 8,7 | 0,32 |
+| 25/10 | 33 | 1,49 | 13,5 | 3,5 | 0,21 |
+| 28/10 | 202 | 0,97 | 9,2 | 3,5 | 0,25 |
+| 15/11 | 15 | 1,31 | 12,6 | 4,1 | 0,20 |
+
+O salto de 20 para 21/10 não é piora: desde 20/10 15:05 perder no Salão conta como
+morte, e a partir dali ela passou quase todo o tempo em lutas de chefe. A cura
+apareceu depois do Foco a 6× (21/10 01:02): de 0,01 a 0,07 para 0,2 a 0,3 por
+minuto, ainda longe dos seus 2,7 nas arenas.
+
+**Especialistas treinados** (sala de cada um; as vitórias de cada um ficam no PC do
+jogo, que esta revisão não leu):
+
+| Arena (sala) | Treinos | Quando |
+|---|---|---|
+| Gruz Mother (`GG_Gruz_Mother`) | #80, #84, #104, #114, #117, #118 | 21/10 |
+| Gruz Mother (`GG_Gruz_Mother_V`) | #86, #90, #94, #98 | 21/10 |
+| Mantis Lords (`GG_Mantis_Lords_V`) | #79 | 21/10 |
+| Uumuu (`GG_Uumuu_V`) | #85, #87 a #89 | 21/10 |
+| Soul Warrior (`GG_Mage_Knight_V`) | #95 a #97, #99 | 21/10 |
+| Hollow Knight (`GG_Hollow_Knight`) | #92, #93 | 21/10 |
+| Massive Moss Charger (`GG_Mega_Moss_Charger`) | #106 a #108, #110, #111, #115, #116 | 21/10 |
+| Vengefly King (`GG_Vengefly`) | #120, #121, #124 a #127 (conectoma); #129, #131 a #134 (mlp) | 22/10 → 28/10 |
+
+**A vitória da #130 provavelmente foi fora das lutas.** As rodadas das duas ficaram
+quase constantes, entre −1,8 e −2,4 por minuto: é o que dá a punição "nada de novo
+há 1 min" (−0,5 a cada 15 s, só fora do Salão dos Deuses), sem dano nem golpe.
+Como na sala sem saída de 20/10 (seção 10), o torneio mediu pouco ali. As
+disputas seguintes (#135 e #136), a −8 a −10 por minuto, já foram em luta.
+
 ---
 
 ## O que se aprendeu no caminho
@@ -682,25 +761,32 @@ validou com 172 quadros seus (de 3.027), partiu da #45, melhorou a validação d
    treino, a linha "retorno esperado: só a tela explica X%, com o estado do jogo
    Y%"; no do especialista, "validação só com as suas lutas"; no painel de
    chefes, as vitórias por luta antes e depois de 06/12.
-2. **Exemplos seus por chefe:** algumas lutas inteiras contra o chefe atual do
+2. **Decidir sobre a #138:** treinada no notebook só com dados até 14/10, é a
+   desafiante mais recente no Supabase, e o `notebook.py trazer` a levaria para
+   disputar com a #130. Para pular, marcar o torneio dela no Supabase.
+3. **Exemplos seus por chefe:** algumas lutas inteiras contra o chefe atual do
    currículo (Ctrl+Alt+G), curando com pouca vida em vez de soltar magia. É o
    que mais ensina, e agora também é o que escolhe o especialista: sem lutas
    suas na arena, a validação volta a ser com tudo. Na Gruz Mother eram ~3 min
    (21/10).
-3. **Reativar o Supabase** (painel do Supabase, restaurar o projeto pausado).
-4. **Ajustar o sorteio se precisar:** `TEMPERATURA` (0,5) e `JANELA_S` (0,2 s)
+4. **Proteger o torneio de salas sem nada** e julgar pelas métricas de luta
+   (dano no chefe e derrotas por minuto), com as rodadas no mesmo chefe. A
+   vitória da #130 (28/10) provavelmente foi fora das lutas.
+5. **Ajustar o sorteio se precisar:** `TEMPERATURA` (0,5) e `JANELA_S` (0,2 s)
    em `mosca/cerebro.py`. Errática demais: abaixar; sem variar: subir; 0 desliga.
-5. **Atraso das teclas:** a média que suaviza a vontade atrasa a decisão em 3 a 7
+6. **Atraso das teclas:** a média que suaviza a vontade atrasa a decisão em 3 a 7
    quadros. Tirar essa média do que vai ao jogo (deixar só no desenho).
-6. **README e vídeo:** ajustar "ela joga só vendo a tela" (os reflexos de parede
+7. **README e vídeo:** ajustar "ela joga só vendo a tela" (os reflexos de parede
    e de mira usam o plugin) e dizer que o corpo 3D e a dopamina do painel são
    ilustração (seção 15).
-7. **Conferir no jogo o currículo:** a troca de estátua (o plugin leva o
+8. **Release "dados-treino":** o repositório ficou público em 24/10, e a release
+   com as gravações e o conectoma também; o `notebook.py` ainda diz que ela é
+   privada. Ela também só tem dados até 14/10: rodar o `notebook.py enviar` no PC
+   do jogo antes de treinar no notebook.
+9. **Conferir no jogo o currículo:** a troca de estátua (o plugin leva o
    Cavaleiro até ela) ainda não foi vista funcionando; o log do BepInEx diz
    quantas estátuas ele achou e a luta de cada volta.
-8. **Ver se a cura aparece:** a #72 é a primeira com o Foco a 6×; curas por
-   minuto e magia no vazio dizem se o rebalanceamento funcionou.
-9. **Proteger o torneio de salas sem nada** e julgar pelas métricas de luta
-   (dano no chefe e derrotas por minuto), com as rodadas no mesmo chefe.
-10. **Bordas de espinho por esquiva:** uma queda depois de uma esquiva marca a
+10. **Cura:** subiu para 0,2 a 0,3 por minuto depois do Foco a 6× (seção 17),
+    ainda longe dos seus 2,7 nas arenas.
+11. **Bordas de espinho por esquiva:** uma queda depois de uma esquiva marca a
     borda onde a esquiva começou, mais para dentro que a real.
